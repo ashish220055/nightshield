@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from src.models.user import UserProfile
+from src.models.user import UserPreferences, UserProfile
+from src.shared.errors import NotFoundError
 
 
 class InMemoryUserRepository:
@@ -22,3 +23,34 @@ class InMemoryUserRepository:
         stored = profile.model_copy(deep=True)
         self._users[profile.user_id] = stored
         return stored.model_copy(deep=True)
+
+    def update_profile(
+        self,
+        user_id: str,
+        *,
+        display_name: str | None = None,
+        phone_e164: str | None = None,
+        clear_phone: bool = False,
+        timezone: str | None = None,
+        preferences: UserPreferences | None = None,
+        updated_at: str,
+    ) -> UserProfile:
+        existing = self._users.get(user_id)
+        if existing is None:
+            raise NotFoundError("User profile not found.")
+
+        updates: dict[str, object] = {"updated_at": updated_at}
+        if display_name is not None:
+            updates["display_name"] = display_name
+        if clear_phone:
+            updates["phone_e164"] = None
+        elif phone_e164 is not None:
+            updates["phone_e164"] = phone_e164
+        if timezone is not None:
+            updates["timezone"] = timezone
+        if preferences is not None:
+            updates["preferences"] = preferences
+
+        updated = existing.model_copy(update=updates)
+        self._users[user_id] = updated
+        return updated.model_copy(deep=True)

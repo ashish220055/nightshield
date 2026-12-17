@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 
 class ErrorBody(BaseModel):
@@ -70,6 +70,11 @@ class ConflictError(AppError):
     code = "CONFLICT"
 
 
+class RateLimitedError(AppError):
+    status_code = 429
+    code = "RATE_LIMITED"
+
+
 class ServiceUnavailableError(AppError):
     status_code = 503
     code = "SERVICE_UNAVAILABLE"
@@ -92,3 +97,12 @@ def build_error_envelope(
         )
     )
     return envelope.model_dump()
+
+
+def validation_error_from_pydantic(message: str, exc: ValidationError) -> ValidationAppError:
+    """Convert a Pydantic ValidationError into a JSON-serializable ValidationAppError."""
+    safe_errors = [
+        {"loc": list(err["loc"]), "msg": err["msg"], "type": err["type"]}
+        for err in exc.errors(include_url=False, include_input=False, include_context=False)
+    ]
+    return ValidationAppError(message, details={"errors": safe_errors})

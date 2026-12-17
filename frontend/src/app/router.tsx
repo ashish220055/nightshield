@@ -1,6 +1,7 @@
 import { createBrowserRouter } from "react-router-dom";
 import { Layout } from "../components/Layout";
 import { AccountPage } from "../pages/AccountPage";
+import { ContactsPage } from "../pages/ContactsPage";
 import { LandingPage } from "../pages/LandingPage";
 import { NotFoundPage } from "../pages/NotFoundPage";
 import { SignInPage } from "../pages/SignInPage";
@@ -38,6 +39,16 @@ export const router = createBrowserRouter([
       <Layout>
         <ProtectedRoute>
           <AccountPage />
+        </ProtectedRoute>
+      </Layout>
+    ),
+  },
+  {
+    path: "/contacts",
+    element: (
+      <Layout>
+        <ProtectedRoute>
+          <ContactsPage />
         </ProtectedRoute>
       </Layout>
     ),

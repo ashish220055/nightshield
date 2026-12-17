@@ -4,39 +4,112 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.parse import urlparse
 from uuid import uuid4
 
+from src.handlers.contacts import contacts_handler
 from src.handlers.health import live_handler, ready_handler
 from src.handlers.me import get_me_handler
+from src.integrations.mocks import MockContactVerificationAdapter
+from src.repositories.memory_contact_repository import InMemoryContactRepository
 from src.repositories.memory_user_repository import InMemoryUserRepository
+from src.services.contact_service import ContactService
 from src.services.user_service import UserService
 from src.shared.clock import SystemClock
-from src.shared.config import get_settings
+from src.shared.config import Settings, get_settings
 from src.shared.errors import build_error_envelope
 from src.shared.logging import get_logger, log_event
 
 HandlerFn = Callable[[dict[str, Any], Any], dict[str, Any]]
 
+_LOCAL_CLOCK = SystemClock()
 _LOCAL_USER_REPOSITORY = InMemoryUserRepository()
-_LOCAL_USER_SERVICE = UserService(repository=_LOCAL_USER_REPOSITORY, clock=SystemClock())
+_LOCAL_CONTACT_REPOSITORY = InMemoryContactRepository()
+_LOCAL_VERIFICATION_ADAPTER = MockContactVerificationAdapter()
+_LOCAL_USER_SERVICE = UserService(repository=_LOCAL_USER_REPOSITORY, clock=_LOCAL_CLOCK)
+_LOCAL_CONTACT_SERVICE = ContactService(
+    contact_repository=_LOCAL_CONTACT_REPOSITORY,
+    user_repository=_LOCAL_USER_REPOSITORY,
+    verification_adapter=_LOCAL_VERIFICATION_ADAPTER,
+    clock=_LOCAL_CLOCK,
+)
+
+_CONTACT_VERIFY_PATTERN = re.compile(r"^/api/v1/contacts/([^/]+)/verify$")
+_CONTACT_ITEM_PATTERN = re.compile(r"^/api/v1/contacts/([^/]+)$")
+
+
+def _local_settings() -> Settings:
+    settings = get_settings()
+    if settings.app_env == "local" and not settings.allow_local_auth_bypass:
+        return settings.model_copy(update={"allow_local_auth_bypass": True})
+    return settings
 
 
 def _local_me_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
-    settings = get_settings()
-    if settings.app_env == "local" and not settings.allow_local_auth_bypass:
-        settings = settings.model_copy(update={"allow_local_auth_bypass": True})
-    return get_me_handler(event, context, service=_LOCAL_USER_SERVICE, settings=settings)
+    return get_me_handler(
+        event,
+        context,
+        service=_LOCAL_USER_SERVICE,
+        settings=_local_settings(),
+    )
 
 
-ROUTES: dict[tuple[str, str], HandlerFn] = {
-    ("GET", "/api/v1/health/live"): live_handler,
-    ("GET", "/api/v1/health/ready"): ready_handler,
-    ("GET", "/api/v1/me"): _local_me_handler,
-}
+def _local_contacts_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
+    return contacts_handler(
+        event,
+        context,
+        service=_LOCAL_CONTACT_SERVICE,
+        settings=_local_settings(),
+    )
+
+
+def _local_mock_verifications_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
+    del event, context
+    challenges = [
+        {
+            "challenge_id": item.challenge_id,
+            "contact_id": item.contact_id,
+            "channel": item.channel,
+            "destination_masked": item.destination_masked,
+            "code": item.code,
+        }
+        for item in _LOCAL_VERIFICATION_ADAPTER.challenges[-10:]
+    ]
+    return {
+        "statusCode": 200,
+        "headers": {"Content-Type": "application/json", "Cache-Control": "no-store"},
+        "body": json.dumps({"items": challenges}),
+    }
+
+
+def _resolve_route(method: str, path: str) -> tuple[HandlerFn | None, dict[str, str]]:
+    static_routes: dict[tuple[str, str], HandlerFn] = {
+        ("GET", "/api/v1/health/live"): live_handler,
+        ("GET", "/api/v1/health/ready"): ready_handler,
+        ("GET", "/api/v1/me"): _local_me_handler,
+        ("PATCH", "/api/v1/me"): _local_me_handler,
+        ("GET", "/api/v1/contacts"): _local_contacts_handler,
+        ("POST", "/api/v1/contacts"): _local_contacts_handler,
+        ("GET", "/api/v1/dev/mock-verifications"): _local_mock_verifications_handler,
+    }
+    if (method, path) in static_routes:
+        return static_routes[(method, path)], {}
+
+    if method == "POST":
+        verify_match = _CONTACT_VERIFY_PATTERN.match(path)
+        if verify_match:
+            return _local_contacts_handler, {"id": verify_match.group(1)}
+
+    if method == "DELETE":
+        item_match = _CONTACT_ITEM_PATTERN.match(path)
+        if item_match:
+            return _local_contacts_handler, {"id": item_match.group(1)}
+
+    return None, {}
 
 
 def build_apigw_v2_event(
@@ -45,6 +118,7 @@ def build_apigw_v2_event(
     *,
     headers: dict[str, str] | None = None,
     body: str | None = None,
+    path_parameters: dict[str, str] | None = None,
     request_id: str | None = None,
 ) -> dict[str, Any]:
     """Translate a local HTTP request into an API Gateway HTTP API v2 event."""
@@ -53,6 +127,7 @@ def build_apigw_v2_event(
         "routeKey": f"{method} {path}",
         "rawPath": path,
         "headers": headers or {},
+        "pathParameters": path_parameters or {},
         "requestContext": {
             "requestId": request_id or f"local-{uuid4()}",
             "http": {"method": method, "path": path},
@@ -73,6 +148,15 @@ class LocalApiHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         self._dispatch("GET")
 
+    def do_POST(self) -> None:
+        self._dispatch("POST")
+
+    def do_PATCH(self) -> None:
+        self._dispatch("PATCH")
+
+    def do_DELETE(self) -> None:
+        self._dispatch("DELETE")
+
     def log_message(self, format: str, *args: Any) -> None:
         # Suppress default stderr logging; structured logger handles output.
         del format, args
@@ -85,9 +169,21 @@ class LocalApiHandler(BaseHTTPRequestHandler):
             "Content-Type, Authorization, Idempotency-Key",
         )
 
+    def _read_body(self) -> str | None:
+        length_header = self.headers.get("Content-Length")
+        if not length_header:
+            return None
+        try:
+            content_length = int(length_header)
+        except ValueError:
+            return None
+        if content_length <= 0:
+            return None
+        return self.rfile.read(content_length).decode("utf-8")
+
     def _dispatch(self, method: str) -> None:
         parsed = urlparse(self.path)
-        handler = ROUTES.get((method, parsed.path))
+        handler, path_params = _resolve_route(method, parsed.path)
         request_id = f"local-{uuid4()}"
 
         if handler is None:
@@ -109,6 +205,8 @@ class LocalApiHandler(BaseHTTPRequestHandler):
             method,
             parsed.path,
             headers={k.lower(): v for k, v in self.headers.items()},
+            body=self._read_body(),
+            path_parameters=path_params,
             request_id=request_id,
         )
         result = handler(event, None)

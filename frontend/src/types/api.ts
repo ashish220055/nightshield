@@ -44,3 +44,46 @@ export interface UserProfile {
   created_at: string;
   updated_at: string;
 }
+
+export interface UpdateMeRequest {
+  display_name?: string;
+  phone_e164?: string | null;
+  timezone?: string;
+  preferences?: UserPreferences;
+}
+
+export type NotificationChannel = "SMS" | "EMAIL";
+export type VerificationStatus = "PENDING" | "VERIFIED" | "REVOKED";
+
+export interface TrustedContact {
+  contact_id: string;
+  name: string;
+  phone_e164: string | null;
+  email: string | null;
+  relationship: string | null;
+  verification_status: VerificationStatus;
+  verified_at: string | null;
+  notification_channels: NotificationChannel[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ContactListResponse {
+  items: TrustedContact[];
+}
+
+export interface CreateContactRequest {
+  name: string;
+  phone_e164?: string | null;
+  email?: string | null;
+  relationship?: string | null;
+  notification_channels: NotificationChannel[];
+}
+
+export interface MockVerificationChallenge {
+  challenge_id: string;
+  contact_id: string;
+  channel: string;
+  destination_masked: string;
+  code: string;
+}

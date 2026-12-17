@@ -2,11 +2,36 @@
 
 from __future__ import annotations
 
+import base64
 import json
 from typing import Any
 from uuid import uuid4
 
-from src.shared.errors import AppError, build_error_envelope
+from src.shared.errors import AppError, ValidationAppError, build_error_envelope
+
+
+def parse_json_body(event: dict[str, Any]) -> dict[str, Any]:
+    """Decode and validate an API Gateway JSON request body as an object."""
+    raw_body = event.get("body")
+    if raw_body is None or raw_body == "":
+        raise ValidationAppError("Request body is required.")
+    if not isinstance(raw_body, str):
+        raise ValidationAppError("Request body must be a JSON string.")
+
+    if event.get("isBase64Encoded"):
+        try:
+            raw_body = base64.b64decode(raw_body).decode("utf-8")
+        except (ValueError, UnicodeDecodeError) as exc:
+            raise ValidationAppError("Invalid base64 request body.") from exc
+
+    try:
+        parsed = json.loads(raw_body)
+    except json.JSONDecodeError as exc:
+        raise ValidationAppError("Request body must be valid JSON.") from exc
+
+    if not isinstance(parsed, dict):
+        raise ValidationAppError("Request body must be a JSON object.")
+    return parsed
 
 
 def extract_request_id(event: dict[str, Any]) -> str:

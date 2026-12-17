@@ -1,10 +1,12 @@
-"""Pydantic models for NightShield user profiles and /me responses."""
+"""Pydantic models for NightShield user profiles and /me requests/responses."""
 
 from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator, model_validator
+
+from src.shared.validators import validate_e164_phone, validate_iana_timezone
 
 
 class UserPreferences(BaseModel):
@@ -28,8 +30,52 @@ class UserProfile(BaseModel):
     updated_at: str
 
 
+class UpdateMeRequest(BaseModel):
+    """Validated request body for PATCH /api/v1/me."""
+
+    display_name: str | None = Field(default=None, min_length=1, max_length=100)
+    phone_e164: str | None = None
+    timezone: str | None = None
+    preferences: UserPreferences | None = None
+
+    @field_validator("display_name")
+    @classmethod
+    def check_display_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        trimmed = value.strip()
+        if not trimmed:
+            raise ValueError("display_name cannot be blank.")
+        return trimmed
+
+    @field_validator("phone_e164")
+    @classmethod
+    def check_phone(cls, value: str | None) -> str | None:
+        if value is None or value.strip() == "":
+            return None
+        return validate_e164_phone(value)
+
+    @field_validator("timezone")
+    @classmethod
+    def check_timezone(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return validate_iana_timezone(value)
+
+    @model_validator(mode="after")
+    def require_at_least_one_field(self) -> UpdateMeRequest:
+        if (
+            self.display_name is None
+            and "phone_e164" not in self.model_fields_set
+            and self.timezone is None
+            and self.preferences is None
+        ):
+            raise ValueError("At least one updatable field must be provided.")
+        return self
+
+
 class MeResponse(BaseModel):
-    """Response model for GET /api/v1/me matching docs/api_contract.md."""
+    """Response model for GET/PATCH /api/v1/me matching docs/api_contract.md."""
 
     user_id: str
     display_name: str

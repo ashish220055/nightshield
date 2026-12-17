@@ -28,3 +28,5 @@ def test_sam_template_enforces_core_security_and_cost_settings() -> None:
     assert "Authorizer: CognitoJwtAuthorizer" in content
     assert "ENABLE_REAL_SMS: !Ref EnableRealSms" in content
     assert 'ALLOW_LOCAL_AUTH_BYPASS: "false"' in content
+    assert "TrustedContactsTable:" in content
+    assert "ContactsFunction:" in content

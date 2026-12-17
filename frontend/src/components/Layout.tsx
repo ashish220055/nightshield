@@ -21,7 +21,10 @@ export function Layout({ children }: LayoutProps) {
           <nav className="ns-nav" aria-label="Primary navigation">
             <Link to="/">Overview</Link>
             {session ? (
-              <Link to="/account">Account</Link>
+              <>
+                <Link to="/contacts">Contacts</Link>
+                <Link to="/account">Account</Link>
+              </>
             ) : (
               <>
                 <Link to="/sign-in">Sign in</Link>

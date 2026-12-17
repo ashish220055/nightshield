@@ -30,8 +30,13 @@ class Settings(BaseSettings):
 
     allow_local_auth_bypass: bool = False
     users_table_name: str = "nightshield-local-users"
+    trusted_contacts_table_name: str = "nightshield-local-trusted-contacts"
     cognito_user_pool_id: str = ""
     cognito_client_id: str = ""
+
+    max_contacts_per_user: int = Field(default=10, ge=1, le=50)
+    verification_ttl_seconds: int = Field(default=900, ge=60, le=3600)
+    max_verification_attempts: int = Field(default=5, ge=1, le=10)
 
     local_server_host: str = "127.0.0.1"
     local_server_port: int = Field(default=8000, ge=1024, le=65535)

@@ -8,7 +8,8 @@ import boto3
 from botocore.exceptions import ClientError
 
 from src.models.health import DependencyCheck
-from src.models.user import UserProfile
+from src.models.user import UserPreferences, UserProfile
+from src.shared.errors import NotFoundError
 
 
 class DynamoUserRepository:
@@ -41,6 +42,61 @@ class DynamoUserRepository:
                 if existing is not None:
                     return existing
             raise
+
+    def update_profile(
+        self,
+        user_id: str,
+        *,
+        display_name: str | None = None,
+        phone_e164: str | None = None,
+        clear_phone: bool = False,
+        timezone: str | None = None,
+        preferences: UserPreferences | None = None,
+        updated_at: str,
+    ) -> UserProfile:
+        set_clauses: list[str] = ["updated_at = :updated_at"]
+        remove_clauses: list[str] = []
+        expr_names: dict[str, str] = {}
+        expr_values: dict[str, Any] = {":updated_at": updated_at}
+
+        if display_name is not None:
+            set_clauses.append("display_name = :display_name")
+            expr_values[":display_name"] = display_name
+        if clear_phone:
+            remove_clauses.append("phone_e164")
+        elif phone_e164 is not None:
+            set_clauses.append("phone_e164 = :phone_e164")
+            expr_values[":phone_e164"] = phone_e164
+        if timezone is not None:
+            expr_names["#tz"] = "timezone"
+            set_clauses.append("#tz = :timezone")
+            expr_values[":timezone"] = timezone
+        if preferences is not None:
+            set_clauses.append("preferences = :preferences")
+            expr_values[":preferences"] = preferences.model_dump()
+
+        expression = f"SET {', '.join(set_clauses)}"
+        if remove_clauses:
+            expression = f"{expression} REMOVE {', '.join(remove_clauses)}"
+
+        kwargs: dict[str, Any] = {
+            "Key": {"user_id": user_id},
+            "UpdateExpression": expression,
+            "ExpressionAttributeValues": expr_values,
+            "ConditionExpression": "attribute_exists(user_id)",
+            "ReturnValues": "ALL_NEW",
+        }
+        if expr_names:
+            kwargs["ExpressionAttributeNames"] = expr_names
+
+        try:
+            response = self._table.update_item(**kwargs)
+        except ClientError as exc:
+            error_code = exc.response.get("Error", {}).get("Code")
+            if error_code == "ConditionalCheckFailedException":
+                raise NotFoundError("User profile not found.") from exc
+            raise
+        return UserProfile.model_validate(response["Attributes"])
 
 
 class DynamoHealthCheck:

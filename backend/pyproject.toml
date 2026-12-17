@@ -27,5 +27,5 @@ mypy_path = "."
 packages = ["src"]
 
 [[tool.mypy.overrides]]
-module = ["boto3", "botocore.*"]
+module = ["boto3", "boto3.*", "botocore.*"]
 ignore_missing_imports = true
