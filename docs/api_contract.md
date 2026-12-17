@@ -135,6 +135,8 @@ Every state transition appends an immutable record to `JourneyEvents`.
   - `200 OK`: sets `revoked = true` immediately and logs `SHARE_REVOKED`.
 - **`GET /api/v1/journeys/{id}/events`**
   - `200 OK`: timeline of sanitized `JourneyEvents` for the journey.
+- **`GET /api/v1/journeys/{id}/notifications`**
+  - `200 OK`: sanitized `NotificationOutbox` delivery history for the journey (status, channel, template key, attempt count, provider message ID; never returns phone numbers or emails).
 
 ### Public Trusted-Contact Share View (No Auth; Rate-Limited)
 - **`GET /api/v1/public/shares/{token}`**

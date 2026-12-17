@@ -63,3 +63,8 @@ def test_sam_template_enforces_core_security_and_cost_settings() -> None:
     assert "NightShieldScheduleGroup:" in content
     assert "ReminderProcessorFunction:" in content
     assert "DeadlineProcessorFunction:" in content
+    assert "NotificationOutboxTable:" in content
+    assert "NotificationDispatchQueue:" in content
+    assert "NotificationDispatchDLQ:" in content
+    assert "EscalationProcessorFunction:" in content
+    assert "OutboxDispatcherFunction:" in content

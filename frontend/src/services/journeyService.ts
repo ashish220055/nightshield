@@ -3,6 +3,8 @@ import type {
   Journey,
   JourneyEventListResponse,
   JourneyListResponse,
+  MockNotificationMessage,
+  NotificationHistoryResponse,
 } from "../types/api";
 import { apiFetch } from "./apiClient";
 
@@ -76,6 +78,43 @@ export function simulateLocalDeadline(
       body: JSON.stringify({ journey_id: journeyId }),
     },
   );
+}
+
+export function listJourneyNotifications(
+  token: string,
+  journeyId: string,
+): Promise<NotificationHistoryResponse> {
+  return apiFetch<NotificationHistoryResponse>(
+    `/api/v1/journeys/${encodeURIComponent(journeyId)}/notifications`,
+    { token },
+  );
+}
+
+export function simulateLocalEscalation(
+  token: string,
+  journeyId: string,
+): Promise<{
+  processed: boolean;
+  stale_ignored: boolean;
+  journey_status?: string;
+  escalation_level?: number;
+  notifications_queued?: number;
+}> {
+  return apiFetch<{
+    processed: boolean;
+    stale_ignored: boolean;
+    journey_status?: string;
+    escalation_level?: number;
+    notifications_queued?: number;
+  }>("/api/v1/dev/simulate-escalation", {
+    method: "POST",
+    token,
+    body: JSON.stringify({ journey_id: journeyId }),
+  });
+}
+
+export function fetchMockNotifications(): Promise<{ items: MockNotificationMessage[] }> {
+  return apiFetch<{ items: MockNotificationMessage[] }>("/api/v1/dev/mock-notifications");
 }
 
 export function markSafeArrival(token: string, journeyId: string): Promise<Journey> {

@@ -8,6 +8,7 @@ from src.models.checkin import CheckIn
 from src.models.contact import TrustedContact
 from src.models.idempotency import IdempotencyRecord
 from src.models.journey import Journey, JourneyEvent
+from src.models.notification import NotificationOutboxItem
 from src.models.user import UserPreferences, UserProfile
 
 
@@ -154,4 +155,51 @@ class IdempotencyRepository(Protocol):
 
     def save_if_absent(self, record: IdempotencyRecord) -> IdempotencyRecord | None:
         """Persist a new record conditionally; return existing record if key already exists."""
+        ...
+
+
+class NotificationOutboxRepository(Protocol):
+    """Persistence contract for the DynamoDB NotificationOutbox table."""
+
+    def create_if_absent(self, item: NotificationOutboxItem) -> bool:
+        """Insert outbox item conditionally; return True if newly created, False if duplicate."""
+        ...
+
+    def get_by_id(self, notification_id: str) -> NotificationOutboxItem | None:
+        """Fetch an outbox record by deterministic notification_id."""
+        ...
+
+    def list_by_journey(self, journey_id: str) -> list[NotificationOutboxItem]:
+        """List outbox records for a journey ordered by creation timestamp."""
+        ...
+
+    def claim_for_sending(
+        self,
+        notification_id: str,
+        *,
+        max_attempts: int,
+        now_iso: str,
+    ) -> NotificationOutboxItem | None:
+        """Conditionally claim a PENDING or retry-eligible FAILED item for sending."""
+        ...
+
+    def mark_sent(
+        self,
+        notification_id: str,
+        *,
+        provider_message_id: str | None,
+        updated_at: str,
+    ) -> NotificationOutboxItem:
+        """Transition a claimed SENDING item to SENT."""
+        ...
+
+    def mark_failed(
+        self,
+        notification_id: str,
+        *,
+        error_code: str,
+        next_attempt_at: str | None,
+        updated_at: str,
+    ) -> NotificationOutboxItem:
+        """Transition a claimed SENDING item to FAILED with sanitized error code."""
         ...

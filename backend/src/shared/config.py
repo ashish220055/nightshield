@@ -34,12 +34,15 @@ class Settings(BaseSettings):
     journeys_table_name: str = "nightshield-local-journeys"
     journey_events_table_name: str = "nightshield-local-journey-events"
     checkins_table_name: str = "nightshield-local-checkins"
+    outbox_table_name: str = "nightshield-local-notification-outbox"
     idempotency_table_name: str = "nightshield-local-idempotency"
     scheduler_provider: Literal["mock", "eventbridge"] = "mock"
     scheduler_group_name: str = "nightshield-local-schedules"
     scheduler_role_arn: str = ""
     reminder_lambda_arn: str = ""
     deadline_lambda_arn: str = ""
+    escalation_lambda_arn: str = ""
+    outbox_queue_url: str = ""
     cognito_user_pool_id: str = ""
     cognito_client_id: str = ""
 
@@ -47,6 +50,8 @@ class Settings(BaseSettings):
     verification_ttl_seconds: int = Field(default=900, ge=60, le=3600)
     max_verification_attempts: int = Field(default=5, ge=1, le=10)
     idempotency_ttl_seconds: int = Field(default=86400, ge=300, le=604800)
+    max_escalation_level: int = Field(default=3, ge=1, le=5)
+    max_notification_attempts: int = Field(default=3, ge=1, le=5)
 
     local_server_host: str = "127.0.0.1"
     local_server_port: int = Field(default=8000, ge=1024, le=65535)

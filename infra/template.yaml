@@ -60,7 +60,10 @@ Globals:
         JOURNEYS_TABLE_NAME: !Ref JourneysTable
         JOURNEY_EVENTS_TABLE_NAME: !Ref JourneyEventsTable
         CHECKINS_TABLE_NAME: !Ref CheckInsTable
+        OUTBOX_TABLE_NAME: !Ref NotificationOutboxTable
         IDEMPOTENCY_TABLE_NAME: !Ref IdempotencyRecordsTable
+        MAX_ESCALATION_LEVEL: "3"
+        MAX_NOTIFICATION_ATTEMPTS: "3"
         SCHEDULER_PROVIDER: mock
         COGNITO_USER_POOL_ID: !Ref UserPool
         COGNITO_CLIENT_ID: !Ref UserPoolClient
@@ -215,6 +218,59 @@ Resources:
                 Resource:
                   - !Sub "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:nightshield-${Environment}-reminder-processor"
                   - !Sub "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:nightshield-${Environment}-deadline-processor"
+                  - !Sub "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:nightshield-${Environment}-escalation-processor"
+
+  NotificationOutboxTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "nightshield-${Environment}-notification-outbox"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: notification_id
+          AttributeType: S
+        - AttributeName: journey_id
+          AttributeType: S
+        - AttributeName: created_at
+          AttributeType: S
+      KeySchema:
+        - AttributeName: notification_id
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: JourneyNotificationsIndex
+          KeySchema:
+            - AttributeName: journey_id
+              KeyType: HASH
+            - AttributeName: created_at
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+      SSESpecification:
+        SSEEnabled: true
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: !If [UsePitr, true, false]
+
+  NotificationDispatchDLQ:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub "nightshield-${Environment}-notification-dlq"
+      MessageRetentionPeriod: 1209600
+      SqsManagedSseEnabled: true
+
+  NotificationDispatchQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub "nightshield-${Environment}-notification-queue"
+      VisibilityTimeout: 60
+      MessageRetentionPeriod: 345600
+      SqsManagedSseEnabled: true
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt NotificationDispatchDLQ.Arn
+        maxReceiveCount: 3
+
+  NightShieldAlertsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub "nightshield-${Environment}-alerts"
 
   UserPool:
     Type: AWS::Cognito::UserPool
@@ -323,6 +379,18 @@ Resources:
     Type: AWS::Logs::LogGroup
     Properties:
       LogGroupName: !Sub "/aws/lambda/nightshield-${Environment}-deadline-processor"
+      RetentionInDays: !Ref LogRetentionDays
+
+  EscalationProcessorLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/nightshield-${Environment}-escalation-processor"
+      RetentionInDays: !Ref LogRetentionDays
+
+  OutboxDispatcherLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/nightshield-${Environment}-outbox-dispatcher"
       RetentionInDays: !Ref LogRetentionDays
 
   HealthLiveFunction:
@@ -489,6 +557,10 @@ Resources:
               Resource: !GetAtt CheckInsTable.Arn
             - Effect: Allow
               Action:
+                - dynamodb:Query
+              Resource: !Sub "${NotificationOutboxTable.Arn}/index/JourneyNotificationsIndex"
+            - Effect: Allow
+              Action:
                 - dynamodb:GetItem
                 - dynamodb:PutItem
               Resource: !GetAtt IdempotencyRecordsTable.Arn
@@ -541,6 +613,14 @@ Resources:
           Properties:
             ApiId: !Ref NightShieldHttpApi
             Path: /api/v1/journeys/{id}/events
+            Method: GET
+            Auth:
+              Authorizer: CognitoJwtAuthorizer
+        GetJourneyNotifications:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref NightShieldHttpApi
+            Path: /api/v1/journeys/{id}/notifications
             Method: GET
             Auth:
               Authorizer: CognitoJwtAuthorizer
@@ -604,6 +684,13 @@ Resources:
       FunctionName: !Sub "nightshield-${Environment}-deadline-processor"
       CodeUri: ../backend
       Handler: src.handlers.scheduler_events.deadline_handler
+      Environment:
+        Variables:
+          SCHEDULER_PROVIDER: eventbridge
+          SCHEDULER_GROUP_NAME: !Ref NightShieldScheduleGroup
+          SCHEDULER_ROLE_ARN: !GetAtt SchedulerExecutionRole.Arn
+          ESCALATION_LAMBDA_ARN: !Sub "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:nightshield-${Environment}-escalation-processor"
+          OUTBOX_QUEUE_URL: !Ref NotificationDispatchQueue
       Policies:
         - Statement:
             - Effect: Allow
@@ -617,7 +704,109 @@ Resources:
             - Effect: Allow
               Action:
                 - dynamodb:PutItem
+              Resource:
+                - !GetAtt JourneyEventsTable.Arn
+                - !GetAtt NotificationOutboxTable.Arn
+            - Effect: Allow
+              Action:
+                - sqs:SendMessage
+              Resource: !GetAtt NotificationDispatchQueue.Arn
+            - Effect: Allow
+              Action:
+                - scheduler:CreateSchedule
+                - scheduler:DeleteSchedule
+              Resource: !Sub "arn:aws:scheduler:${AWS::Region}:${AWS::AccountId}:schedule/${NightShieldScheduleGroup}/*"
+            - Effect: Allow
+              Action:
+                - iam:PassRole
+              Resource: !GetAtt SchedulerExecutionRole.Arn
+
+  EscalationProcessorFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: EscalationProcessorLogGroup
+    Properties:
+      FunctionName: !Sub "nightshield-${Environment}-escalation-processor"
+      CodeUri: ../backend
+      Handler: src.handlers.scheduler_events.escalation_handler
+      Environment:
+        Variables:
+          SCHEDULER_PROVIDER: eventbridge
+          SCHEDULER_GROUP_NAME: !Ref NightShieldScheduleGroup
+          SCHEDULER_ROLE_ARN: !GetAtt SchedulerExecutionRole.Arn
+          ESCALATION_LAMBDA_ARN: !Sub "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:nightshield-${Environment}-escalation-processor"
+          OUTBOX_QUEUE_URL: !Ref NotificationDispatchQueue
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:UpdateItem
+              Resource:
+                - !GetAtt JourneysTable.Arn
+                - !GetAtt UsersTable.Arn
+            - Effect: Allow
+              Action:
+                - dynamodb:Query
+                - dynamodb:GetItem
+              Resource: !GetAtt TrustedContactsTable.Arn
+            - Effect: Allow
+              Action:
+                - dynamodb:PutItem
+              Resource:
+                - !GetAtt JourneyEventsTable.Arn
+                - !GetAtt NotificationOutboxTable.Arn
+            - Effect: Allow
+              Action:
+                - sqs:SendMessage
+              Resource: !GetAtt NotificationDispatchQueue.Arn
+            - Effect: Allow
+              Action:
+                - scheduler:CreateSchedule
+                - scheduler:DeleteSchedule
+              Resource: !Sub "arn:aws:scheduler:${AWS::Region}:${AWS::AccountId}:schedule/${NightShieldScheduleGroup}/*"
+            - Effect: Allow
+              Action:
+                - iam:PassRole
+              Resource: !GetAtt SchedulerExecutionRole.Arn
+
+  OutboxDispatcherFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: OutboxDispatcherLogGroup
+    Properties:
+      FunctionName: !Sub "nightshield-${Environment}-outbox-dispatcher"
+      CodeUri: ../backend
+      Handler: src.handlers.outbox_dispatcher.outbox_handler
+      Environment:
+        Variables:
+          SNS_TOPIC_ARN: !Ref NightShieldAlertsTopic
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:UpdateItem
+              Resource: !GetAtt NotificationOutboxTable.Arn
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+              Resource: !GetAtt TrustedContactsTable.Arn
+            - Effect: Allow
+              Action:
+                - dynamodb:PutItem
               Resource: !GetAtt JourneyEventsTable.Arn
+            - Effect: Allow
+              Action:
+                - sns:Publish
+              Resource: !Ref NightShieldAlertsTopic
+      Events:
+        NotificationQueueEvent:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt NotificationDispatchQueue.Arn
+            BatchSize: 10
+            FunctionResponseTypes:
+              - ReportBatchItemFailures
 
 Outputs:
   ApiBaseUrl:
@@ -650,6 +839,15 @@ Outputs:
   ScheduleGroupName:
     Description: EventBridge Scheduler group name
     Value: !Ref NightShieldScheduleGroup
+  NotificationOutboxTableName:
+    Description: DynamoDB NotificationOutbox table name
+    Value: !Ref NotificationOutboxTable
+  NotificationDispatchQueueUrl:
+    Description: SQS Notification dispatch queue URL
+    Value: !Ref NotificationDispatchQueue
+  NotificationDispatchDLQUrl:
+    Description: SQS Notification dead-letter queue URL
+    Value: !Ref NotificationDispatchDLQ
   AwsRegion:
     Description: Deployment AWS region
     Value: !Ref AWS::Region

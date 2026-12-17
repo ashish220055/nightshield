@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 
 CheckInStatus = Literal["PENDING", "CONFIRMED", "MISSED", "CANCELLED"]
 CheckInSource = Literal["APP", "SOS", "SYSTEM"]
-ScheduledEventType = Literal["CHECKIN_REMINDER", "CHECKIN_DEADLINE"]
+ScheduledEventType = Literal["CHECKIN_REMINDER", "CHECKIN_DEADLINE", "ESCALATION_STEP"]
 
 
 class CheckIn(BaseModel):

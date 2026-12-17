@@ -28,8 +28,9 @@ class EventBridgeSchedulerAdapter:
         *,
         schedule_group_name: str,
         role_arn: str,
-        reminder_lambda_arn: str,
-        deadline_lambda_arn: str,
+        reminder_lambda_arn: str = "",
+        deadline_lambda_arn: str = "",
+        escalation_lambda_arn: str = "",
         client: Any | None = None,
         region: str = "ap-south-1",
     ) -> None:
@@ -37,12 +38,16 @@ class EventBridgeSchedulerAdapter:
         self._role_arn = role_arn
         self._reminder_arn = reminder_lambda_arn
         self._deadline_arn = deadline_lambda_arn
+        self._escalation_arn = escalation_lambda_arn
         self._client = client or boto3.client("scheduler", region_name=region)
 
     def schedule_once(self, request: ScheduledEventRequest) -> str:
-        target_arn = (
-            self._reminder_arn if request.event_type == "CHECKIN_REMINDER" else self._deadline_arn
-        )
+        if request.event_type == "CHECKIN_REMINDER":
+            target_arn = self._reminder_arn
+        elif request.event_type == "ESCALATION_STEP":
+            target_arn = self._escalation_arn
+        else:
+            target_arn = self._deadline_arn
         payload = {
             "event_id": request.event_id,
             "journey_id": request.journey_id,

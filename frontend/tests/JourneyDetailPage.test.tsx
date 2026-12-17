@@ -75,6 +75,46 @@ describe("JourneyDetailPage", () => {
           }),
           { status: 200, headers: { "Content-Type": "application/json" } },
         ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            items: [
+              {
+                notification_id: "notif-1",
+                journey_id: "jrn-42",
+                event_id: "evt-esc-1",
+                recipient_contact_id: "cnt-1",
+                channel: "EMAIL",
+                template_key: "ESCALATION_MISSED_CHECKIN",
+                status: "SENT",
+                attempt_count: 1,
+                provider_message_id: "mock-msg-1",
+                last_error_code: null,
+                created_at: "2026-12-17T18:05:00Z",
+                updated_at: "2026-12-17T18:05:01Z",
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            items: [
+              {
+                notification_id: "notif-1",
+                journey_id: "jrn-42",
+                channel: "EMAIL",
+                template_key: "ESCALATION_MISSED_CHECKIN",
+                message_text:
+                  "NightShield notice (stage 1): Asha missed a scheduled check-in.",
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
       );
 
     const adapter = makeStubAdapter({
@@ -104,5 +144,11 @@ describe("JourneyDetailPage", () => {
     });
     expect(screen.getByText("JOURNEY_STARTED")).toBeInTheDocument();
     expect(screen.getByText("SAFE_ARRIVAL")).toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(screen.getByText("ESCALATION_MISSED_CHECKIN")).toBeInTheDocument();
+    });
+    expect(screen.getByText("SENT")).toBeInTheDocument();
+    expect(screen.getByText(/missed a scheduled check-in/i)).toBeInTheDocument();
   });
 });

@@ -160,3 +160,32 @@ export interface JourneyEvent {
 export interface JourneyEventListResponse {
   items: JourneyEvent[];
 }
+
+export type OutboxStatus = "PENDING" | "SENDING" | "SENT" | "FAILED";
+
+export interface NotificationHistoryItem {
+  notification_id: string;
+  journey_id: string;
+  event_id: string;
+  recipient_contact_id: string;
+  channel: NotificationChannel;
+  template_key: string;
+  status: OutboxStatus;
+  attempt_count: number;
+  provider_message_id: string | null;
+  last_error_code: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface NotificationHistoryResponse {
+  items: NotificationHistoryItem[];
+}
+
+export interface MockNotificationMessage {
+  notification_id: string;
+  journey_id: string;
+  channel: string;
+  template_key: string;
+  message_text: string;
+}

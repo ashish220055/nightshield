@@ -12,14 +12,17 @@ from src.integrations.interfaces import SchedulerAdapter
 from src.integrations.mocks import MockSchedulerAdapter
 from src.models.checkin import ConfirmCheckInRequest
 from src.models.journey import CancelJourneyRequest, CreateJourneyRequest, JourneyEventListResponse
+from src.models.notification import NotificationHistoryResponse
 from src.repositories.dynamo_checkin_repository import DynamoCheckInRepository
 from src.repositories.dynamo_contact_repository import DynamoContactRepository
 from src.repositories.dynamo_idempotency_repository import DynamoIdempotencyRepository
 from src.repositories.dynamo_journey_repository import DynamoJourneyRepository
+from src.repositories.dynamo_outbox_repository import DynamoNotificationOutboxRepository
 from src.repositories.dynamo_user_repository import DynamoUserRepository
 from src.services.checkin_service import CheckInService
 from src.services.idempotency_service import IdempotencyService, validate_idempotency_key
 from src.services.journey_service import JourneyService
+from src.services.notification_service import NotificationService
 from src.shared.auth import extract_authenticated_user
 from src.shared.clock import SystemClock
 from src.shared.config import Settings, get_settings
@@ -47,8 +50,8 @@ def _build_scheduler_adapter(settings: Settings) -> SchedulerAdapter:
 
 def build_default_journey_services(
     settings: Settings,
-) -> tuple[JourneyService, CheckInService, IdempotencyService]:
-    """Construct JourneyService, CheckInService, and IdempotencyService backed by DynamoDB."""
+) -> tuple[JourneyService, CheckInService, IdempotencyService, NotificationService]:
+    """Construct Journey, CheckIn, Idempotency, and Notification services backed by DynamoDB."""
     clock = SystemClock()
     journey_repo = DynamoJourneyRepository(
         journeys_table_name=settings.journeys_table_name,
@@ -69,11 +72,24 @@ def build_default_journey_services(
         table_name=settings.checkins_table_name,
         region=settings.aws_region,
     )
+    outbox_repo = DynamoNotificationOutboxRepository(
+        table_name=settings.outbox_table_name,
+        region=settings.aws_region,
+    )
+    notification_service = NotificationService(
+        outbox_repository=outbox_repo,
+        contact_repository=contact_repo,
+        journey_repository=journey_repo,
+        user_repository=user_repo,
+        clock=clock,
+        max_attempts=settings.max_notification_attempts,
+    )
     checkin_service = CheckInService(
         journey_repository=journey_repo,
         checkin_repository=checkin_repo,
         user_repository=user_repo,
         scheduler=_build_scheduler_adapter(settings),
+        notification_service=notification_service,
         clock=clock,
         schedule_prefix=f"ns-{settings.app_env}",
     )
@@ -83,6 +99,7 @@ def build_default_journey_services(
         contact_repository=contact_repo,
         checkin_repository=checkin_repo,
         checkin_service=checkin_service,
+        notification_service=notification_service,
         clock=clock,
     )
     idempotency_service = IdempotencyService(
@@ -94,7 +111,7 @@ def build_default_journey_services(
         clock=clock,
         ttl_seconds=settings.idempotency_ttl_seconds,
     )
-    return journey_service, checkin_service, idempotency_service
+    return journey_service, checkin_service, idempotency_service, notification_service
 
 
 def _extract_method_and_path(event: dict[str, Any]) -> tuple[str, str]:
@@ -161,6 +178,7 @@ def journeys_handler(
     journey_service: JourneyService | None = None,
     checkin_service: CheckInService | None = None,
     idempotency_service: IdempotencyService | None = None,
+    notification_service: NotificationService | None = None,
     settings: Settings | None = None,
 ) -> dict[str, Any]:
     """Dispatch /api/v1/journeys routes for authenticated callers."""
@@ -175,15 +193,24 @@ def journeys_handler(
 
     try:
         auth_user = extract_authenticated_user(event, settings=resolved_settings)
-        if journey_service is None or checkin_service is None or idempotency_service is None:
-            def_journey, def_checkin, def_idem = build_default_journey_services(resolved_settings)
+        if (
+            journey_service is None
+            or checkin_service is None
+            or idempotency_service is None
+            or notification_service is None
+        ):
+            def_journey, def_checkin, def_idem, def_notif = build_default_journey_services(
+                resolved_settings
+            )
             j_service = journey_service or def_journey
             c_service = checkin_service or def_checkin
             i_service = idempotency_service or def_idem
+            n_service = notification_service or def_notif
         else:
             j_service = journey_service
             c_service = checkin_service
             i_service = idempotency_service
+            n_service = notification_service
 
         method, raw_path = _extract_method_and_path(event)
 
@@ -242,6 +269,22 @@ def journeys_handler(
             return json_response(
                 200,
                 JourneyEventListResponse(items=events).model_dump(),
+                request_id=request_id,
+            )
+
+        if method == "GET" and raw_path.endswith("/notifications"):
+            items = n_service.list_journey_notifications(auth_user.user_id, journey_id)
+            log_event(
+                logger,
+                logging.INFO,
+                "journeys.notifications_listed",
+                request_id=request_id,
+                journey_id=journey_id,
+                outcome="ok",
+            )
+            return json_response(
+                200,
+                NotificationHistoryResponse(items=items).model_dump(),
                 request_id=request_id,
             )
 

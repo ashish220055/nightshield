@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import uuid4
@@ -17,6 +18,7 @@ from src.models.checkin import (
 )
 from src.models.journey import Journey, JourneyEvent, JourneyResponse
 from src.repositories.interfaces import CheckInRepository, JourneyRepository, UserRepository
+from src.services.notification_service import NotificationService
 from src.shared.clock import Clock, SystemClock, format_utc_iso
 from src.shared.errors import ConflictError, NotFoundError
 from src.shared.logging import get_logger, log_event
@@ -42,6 +44,8 @@ class CheckInService:
         checkin_repository: CheckInRepository,
         user_repository: UserRepository | None = None,
         scheduler: SchedulerAdapter | None = None,
+        notification_service: NotificationService | None = None,
+        on_overdue_callback: Callable[[Journey, datetime], None] | None = None,
         clock: Clock | None = None,
         schedule_prefix: str = "ns",
     ) -> None:
@@ -49,6 +53,8 @@ class CheckInService:
         self._checkins = checkin_repository
         self._users = user_repository
         self._scheduler = scheduler
+        self._notifications = notification_service
+        self._on_overdue = on_overdue_callback
         self._clock = clock or SystemClock()
         self._schedule_prefix = schedule_prefix
         self._logger = get_logger(__name__)
@@ -255,6 +261,12 @@ class CheckInService:
         )
         self.cleanup_checkin_schedules(current_checkin)
         self.schedule_checkin_timers(saved, next_checkin, now=now)
+        if journey.status == "ESCALATING" and self._notifications is not None:
+            self._notifications.queue_for_verified_contacts(
+                saved,
+                event_id=event.event_id,
+                template_key="ESCALATION_FOLLOWUP_OKAY",
+            )
         return JourneyResponse.from_record(
             saved,
             current_checkin=CurrentCheckInSummary.from_record(next_checkin),
@@ -327,7 +339,7 @@ class CheckInService:
         )
 
         try:
-            self._journeys.transition_journey(
+            saved = self._journeys.transition_journey(
                 journey_id=journey.journey_id,
                 expected_version=journey.version,
                 expected_status=journey.status,
@@ -339,6 +351,9 @@ class CheckInService:
             )
         except ConflictError:
             return {"processed": False, "stale_ignored": True, "reason": "concurrent_update"}
+
+        if self._on_overdue is not None:
+            self._on_overdue(saved, now)
 
         return {
             "processed": True,

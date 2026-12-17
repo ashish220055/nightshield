@@ -7,8 +7,10 @@ import { ApiError } from "../services/apiClient";
 import {
   cancelJourney,
   confirmCheckIn,
+  fetchMockNotifications,
   getJourney,
   listJourneyEvents,
+  listJourneyNotifications,
   markSafeArrival,
   startJourney,
 } from "../services/journeyService";
@@ -16,7 +18,7 @@ import {
 export function JourneyDetailPage() {
   const { id } = useParams<{ id: string }>();
   const journeyId = id ?? "";
-  const { session } = useAuth();
+  const { session, authMode } = useAuth();
   const queryClient = useQueryClient();
   const token = session?.idToken ?? "";
 
@@ -32,6 +34,18 @@ export function JourneyDetailPage() {
     enabled: Boolean(token && journeyId),
   });
 
+  const notificationsQuery = useQuery({
+    queryKey: ["journey-notifications", journeyId],
+    queryFn: () => listJourneyNotifications(token, journeyId),
+    enabled: Boolean(token && journeyId),
+  });
+
+  const mockNotificationsQuery = useQuery({
+    queryKey: ["mock-notifications", journeyId],
+    queryFn: fetchMockNotifications,
+    enabled: authMode === "mock" && Boolean(token && journeyId),
+  });
+
   const actionMutation = useMutation({
     mutationFn: (action: "start" | "checkin" | "safe" | "cancel") => {
       if (action === "start") return startJourney(token, journeyId);
@@ -44,12 +58,18 @@ export function JourneyDetailPage() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["journey", journeyId] });
       void queryClient.invalidateQueries({ queryKey: ["journey-events", journeyId] });
+      void queryClient.invalidateQueries({ queryKey: ["journey-notifications", journeyId] });
+      void queryClient.invalidateQueries({ queryKey: ["mock-notifications", journeyId] });
       void queryClient.invalidateQueries({ queryKey: ["journeys", session?.userId] });
     },
   });
 
   const journey = journeyQuery.data;
   const events = eventsQuery.data?.items ?? [];
+  const notifications = notificationsQuery.data?.items ?? [];
+  const mockMessages = (mockNotificationsQuery.data?.items ?? []).filter(
+    (msg) => msg.journey_id === journeyId,
+  );
   const isNonTerminal =
     journey?.status === "ACTIVE" ||
     journey?.status === "OVERDUE" ||
@@ -184,6 +204,64 @@ export function JourneyDetailPage() {
               </li>
             ))}
           </ul>
+        )}
+      </section>
+
+      <section className="ns-card" aria-labelledby="notification-history-heading">
+        <h2 id="notification-history-heading" style={{ marginTop: 0, fontSize: "1.125rem" }}>
+          Contact Notification History ({notifications.length})
+        </h2>
+
+        {notificationsQuery.isLoading && <p className="ns-muted">Loading notifications...</p>}
+
+        {!notificationsQuery.isLoading && notifications.length === 0 && (
+          <p className="ns-muted">No escalation or alert notifications queued for this journey.</p>
+        )}
+
+        {notifications.length > 0 && (
+          <ul className="ns-list">
+            {notifications.map((item) => (
+              <li key={item.notification_id}>
+                <span
+                  className={`ns-badge ${
+                    item.status === "SENT"
+                      ? "ns-badge-ok"
+                      : item.status === "FAILED"
+                        ? "ns-badge-danger"
+                        : "ns-badge-warn"
+                  }`}
+                >
+                  {item.status}
+                </span>{" "}
+                <strong>{item.template_key}</strong> ({item.channel}, attempts:{" "}
+                {item.attempt_count})
+                {item.last_error_code && (
+                  <span className="ns-error-text"> — {item.last_error_code}</span>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {authMode === "mock" && mockMessages.length > 0 && (
+          <div
+            style={{
+              marginTop: "1rem",
+              padding: "0.75rem 1rem",
+              borderRadius: "var(--ns-radius-sm)",
+              border: "1px solid var(--ns-border)",
+              backgroundColor: "var(--ns-bg-primary)",
+            }}
+          >
+            <strong>Demo Mode Rendered Messages (No Real SMS Sent)</strong>
+            <ul className="ns-list">
+              {mockMessages.map((msg) => (
+                <li key={msg.notification_id}>
+                  <code>{msg.channel}</code>: {msg.message_text}
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
       </section>
     </div>

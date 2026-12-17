@@ -10,6 +10,7 @@ from src.domain.journey_state_machine import (
     is_active_guarded_state,
     resolve_transition,
 )
+from src.domain.notification_templates import TemplateKey
 from src.models.checkin import CheckIn, CurrentCheckInSummary
 from src.models.journey import (
     CancelJourneyRequest,
@@ -28,6 +29,7 @@ from src.repositories.interfaces import (
     UserRepository,
 )
 from src.services.checkin_service import CheckInService
+from src.services.notification_service import NotificationService
 from src.shared.auth import AuthenticatedUser
 from src.shared.clock import Clock, SystemClock, format_utc_iso
 from src.shared.errors import ConflictError, NotFoundError, ValidationAppError
@@ -44,6 +46,7 @@ class JourneyService:
         contact_repository: ContactRepository,
         checkin_repository: CheckInRepository | None = None,
         checkin_service: CheckInService | None = None,
+        notification_service: NotificationService | None = None,
         clock: Clock | None = None,
     ) -> None:
         self._journeys = journey_repository
@@ -52,6 +55,7 @@ class JourneyService:
         self._checkins = checkin_repository
         self._clock = clock or SystemClock()
         self._checkin_service = checkin_service
+        self._notifications = notification_service
 
     def create_journey(
         self,
@@ -311,6 +315,15 @@ class JourneyService:
         )
         if pending_checkin is not None and self._checkin_service is not None:
             self._checkin_service.cleanup_checkin_schedules(pending_checkin)
+        if journey.status == "ESCALATING" and self._notifications is not None:
+            template_key: TemplateKey = (
+                "ESCALATION_FALSE_ALARM" if action == "cancel" else "ESCALATION_FOLLOWUP_OKAY"
+            )
+            self._notifications.queue_for_verified_contacts(
+                saved,
+                event_id=event.event_id,
+                template_key=template_key,
+            )
 
         summary_obj = (
             CurrentCheckInSummary.from_record(cancelled_checkin)

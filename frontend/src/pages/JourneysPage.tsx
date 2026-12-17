@@ -14,6 +14,7 @@ import {
   listJourneys,
   markSafeArrival,
   simulateLocalDeadline,
+  simulateLocalEscalation,
   startJourney,
 } from "../services/journeyService";
 
@@ -98,7 +99,13 @@ export function JourneysPage() {
       journeyId,
       checkinId,
     }: {
-      action: "start" | "checkin" | "safe" | "cancel" | "simulate-deadline";
+      action:
+        | "start"
+        | "checkin"
+        | "safe"
+        | "cancel"
+        | "simulate-deadline"
+        | "simulate-escalation";
       journeyId: string;
       checkinId?: string;
     }) => {
@@ -106,6 +113,7 @@ export function JourneysPage() {
       if (action === "checkin") return confirmCheckIn(token, journeyId, checkinId);
       if (action === "safe") return markSafeArrival(token, journeyId);
       if (action === "simulate-deadline") return simulateLocalDeadline(token, journeyId);
+      if (action === "simulate-escalation") return simulateLocalEscalation(token, journeyId);
       return cancelJourney(token, journeyId);
     },
     onSuccess: () => invalidateAll(),
@@ -215,6 +223,22 @@ export function JourneysPage() {
                   Simulate Missed Deadline
                 </button>
               )}
+              {authMode === "mock" &&
+                (activeJourney.status === "OVERDUE" || activeJourney.status === "ESCALATING") && (
+                  <button
+                    type="button"
+                    className="ns-button"
+                    disabled={actionMutation.isPending}
+                    onClick={() =>
+                      actionMutation.mutate({
+                        action: "simulate-escalation",
+                        journeyId: activeJourney.journey_id,
+                      })
+                    }
+                  >
+                    Simulate Escalation Step
+                  </button>
+                )}
               <Link to={`/journeys/${activeJourney.journey_id}`} className="ns-button">
                 View Timeline
               </Link>
