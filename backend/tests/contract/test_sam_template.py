@@ -3,9 +3,34 @@
 from __future__ import annotations
 
 import re
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 TEMPLATE_PATH = Path(__file__).resolve().parents[3] / "infra" / "template.yaml"
+
+
+def _find_cfn_lint() -> str:
+    sibling = Path(sys.executable).with_name(
+        "cfn-lint.exe" if sys.platform.startswith("win") else "cfn-lint"
+    )
+    if sibling.exists():
+        return str(sibling)
+    found = shutil.which("cfn-lint")
+    if found:
+        return found
+    raise AssertionError("cfn-lint executable not found in current environment")
+
+
+def test_sam_template_passes_cfn_lint() -> None:
+    result = subprocess.run(
+        [_find_cfn_lint(), str(TEMPLATE_PATH)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, f"cfn-lint failed:\n{result.stdout}\n{result.stderr}"
 
 
 def test_sam_template_has_no_hardcoded_account_ids_or_wildcard_iam() -> None:
