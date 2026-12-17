@@ -36,6 +36,12 @@ jobs:
       - name: Mypy type check
         run: mypy src tests
 
+      - name: Static security scan (Bandit)
+        run: bandit -r src -ll -q
+
+      - name: Dependency audit (pip-audit)
+        run: pip-audit -r requirements.txt
+
       - name: Run pytest
         run: pytest tests -v
 
@@ -66,6 +72,9 @@ jobs:
 
       - name: Run unit tests
         run: npm run test
+
+      - name: Production dependency audit (npm audit)
+        run: npm audit --omit=dev --audit-level=high
 
       - name: Production build
         run: npm run build

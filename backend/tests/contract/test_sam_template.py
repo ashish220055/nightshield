@@ -73,3 +73,10 @@ def test_sam_template_enforces_core_security_and_cost_settings() -> None:
     assert "PublicSharesFunction:" in content
     assert "TriggerSos:" in content
     assert "OUTBOX_QUEUE_URL:" in content
+    assert "NotificationDLQVisibleAlarm:" in content
+    assert "OutboxBacklogAgeAlarm:" in content
+    assert "NotificationFailuresAlarm:" in content
+    assert "HttpApi5xxAlarm:" in content
+    assert "DeadlineProcessorErrorsAlarm:" in content
+    assert "DeadlineProcessorLatencyAlarm:" in content
+    assert "NightShieldOperationsDashboard:" in content

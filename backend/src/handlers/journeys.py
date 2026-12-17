@@ -40,6 +40,7 @@ from src.shared.clock import SystemClock
 from src.shared.config import Settings, get_settings
 from src.shared.errors import NotFoundError, validation_error_from_pydantic
 from src.shared.logging import get_logger, log_event
+from src.shared.metrics import emit_metric
 from src.shared.responses import error_response, extract_request_id, json_response, parse_json_body
 
 
@@ -311,6 +312,12 @@ def journeys_handler(
                 request_payload=payload,
                 action=lambda: (201, j_service.create_journey(auth_user, create_req).model_dump()),
             )
+            if not replayed:
+                emit_metric(
+                    "JourneysCreated",
+                    environment=resolved_settings.app_env,
+                    service_name=resolved_settings.service_name,
+                )
             log_event(
                 logger,
                 logging.INFO,
@@ -390,6 +397,11 @@ def journeys_handler(
             except ValidationError as exc:
                 raise validation_error_from_pydantic("Invalid location payload.", exc) from exc
             loc_resp = l_service.submit_location(auth_user.user_id, journey_id, loc_req)
+            emit_metric(
+                "LocationUpdatesAccepted",
+                environment=resolved_settings.app_env,
+                service_name=resolved_settings.service_name,
+            )
             log_event(
                 logger,
                 logging.INFO,
@@ -476,6 +488,11 @@ def journeys_handler(
                 raise validation_error_from_pydantic("Invalid check-in payload.", exc) from exc
 
             confirmed = c_service.confirm_checkin(auth_user.user_id, journey_id, confirm_req)
+            emit_metric(
+                "CheckInsReceived",
+                environment=resolved_settings.app_env,
+                service_name=resolved_settings.service_name,
+            )
             log_event(
                 logger,
                 logging.INFO,
@@ -591,6 +608,17 @@ def journeys_handler(
                     j_service.trigger_sos(auth_user.user_id, journey_id, sos_req).model_dump(),
                 ),
             )
+            if not replayed:
+                emit_metric(
+                    "SosTriggered",
+                    environment=resolved_settings.app_env,
+                    service_name=resolved_settings.service_name,
+                )
+                emit_metric(
+                    "EscalationsTriggered",
+                    environment=resolved_settings.app_env,
+                    service_name=resolved_settings.service_name,
+                )
             log_event(
                 logger,
                 logging.INFO,

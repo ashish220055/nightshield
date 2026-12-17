@@ -18,6 +18,7 @@ from src.services.notification_service import NotificationService
 from src.shared.clock import SystemClock
 from src.shared.config import Settings, get_settings
 from src.shared.logging import get_logger, log_event
+from src.shared.metrics import emit_metric
 
 
 def _build_provider(settings: Settings) -> NotificationProvider:
@@ -85,9 +86,19 @@ def outbox_handler(
             if not notification_id:
                 continue
             succeeded = service.dispatch_notification(notification_id)
+            emit_metric(
+                "NotificationsSent" if succeeded else "NotificationsFailed",
+                environment=resolved_settings.app_env,
+                service_name=resolved_settings.service_name,
+            )
             if not succeeded and message_id:
                 failures.append({"itemIdentifier": message_id})
         except Exception:
+            emit_metric(
+                "NotificationsFailed",
+                environment=resolved_settings.app_env,
+                service_name=resolved_settings.service_name,
+            )
             log_event(
                 logger,
                 logging.ERROR,

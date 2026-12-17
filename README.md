@@ -8,7 +8,7 @@ Travellers create journeys with check-in intervals, grace periods, and verified 
 
 ---
 
-## Current Status: Milestone 8 (SOS, Risk Indicators & Product Polish)
+## Current Status: Milestone 9 (Observability, Security & Resilience)
 
 - **Target AWS Region:** `ap-south-1` (Mumbai)
 - **Frontend Stack:** React, TypeScript, Vite, React Router, TanStack Query, Cognito / Mock Auth, Responsive PWA

@@ -22,6 +22,7 @@ from src.services.notification_service import NotificationService
 from src.shared.clock import SystemClock
 from src.shared.config import Settings, get_settings
 from src.shared.logging import get_logger, log_event
+from src.shared.metrics import emit_metric
 
 
 def _build_scheduler_adapter(settings: Settings) -> SchedulerAdapter:
@@ -130,6 +131,12 @@ def reminder_handler(
     payload = ScheduledEventPayload.model_validate(event)
     service = checkin_service or build_default_scheduler_services(resolved_settings)[0]
     result = service.process_reminder_event(payload)
+    if result.get("stale_ignored"):
+        emit_metric(
+            "StaleSchedulerEventsIgnored",
+            environment=resolved_settings.app_env,
+            service_name=resolved_settings.service_name,
+        )
     log_event(
         logger,
         logging.INFO,
@@ -159,6 +166,18 @@ def deadline_handler(
     payload = ScheduledEventPayload.model_validate(event)
     service = checkin_service or build_default_scheduler_services(resolved_settings)[0]
     result = service.process_deadline_event(payload)
+    if result.get("stale_ignored"):
+        emit_metric(
+            "StaleSchedulerEventsIgnored",
+            environment=resolved_settings.app_env,
+            service_name=resolved_settings.service_name,
+        )
+    elif result.get("processed") and result.get("journey_status") == "OVERDUE":
+        emit_metric(
+            "MissedCheckIns",
+            environment=resolved_settings.app_env,
+            service_name=resolved_settings.service_name,
+        )
     log_event(
         logger,
         logging.INFO,
@@ -188,6 +207,26 @@ def escalation_handler(
     payload = ScheduledEventPayload.model_validate(event)
     service = escalation_service or build_default_scheduler_services(resolved_settings)[1]
     result = service.process_escalation_event(payload)
+    if result.get("stale_ignored"):
+        emit_metric(
+            "StaleSchedulerEventsIgnored",
+            environment=resolved_settings.app_env,
+            service_name=resolved_settings.service_name,
+        )
+    elif result.get("processed"):
+        emit_metric(
+            "EscalationsTriggered",
+            environment=resolved_settings.app_env,
+            service_name=resolved_settings.service_name,
+        )
+        queued_count = int(result.get("notifications_queued", 0))
+        if queued_count > 0:
+            emit_metric(
+                "NotificationsQueued",
+                value=queued_count,
+                environment=resolved_settings.app_env,
+                service_name=resolved_settings.service_name,
+            )
     log_event(
         logger,
         logging.INFO,

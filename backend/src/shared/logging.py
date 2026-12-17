@@ -4,27 +4,35 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from typing import Any
 
 from src.shared.clock import Clock, SystemClock
 
 REDACTED_VALUE = "[REDACTED]"
 
+_BEARER_PATTERN = re.compile(r"(?i)\bBearer\s+[A-Za-z0-9\-_=.~+/]+")
+_SHARE_PATH_PATTERN = re.compile(r"/share/[A-Za-z0-9_-]{8,}")
+_EMAIL_PATTERN = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
+
 SENSITIVE_KEYS: frozenset[str] = frozenset(
     {
         "authorization",
         "code",
+        "destination",
         "email",
         "lat",
         "latitude",
         "lng",
         "lon",
         "longitude",
+        "note",
         "otp",
         "password",
         "phone",
         "phone_e164",
         "raw_token",
+        "reason",
         "secret",
         "share_token",
         "share_url",
@@ -33,8 +41,16 @@ SENSITIVE_KEYS: frozenset[str] = frozenset(
 )
 
 
+def redact_text(value: str) -> str:
+    """Scrub bearer tokens, raw share paths, and email addresses from free-form text."""
+    scrubbed = _BEARER_PATTERN.sub("Bearer [REDACTED]", value)
+    scrubbed = _SHARE_PATH_PATTERN.sub("/share/[REDACTED]", scrubbed)
+    scrubbed = _EMAIL_PATTERN.sub("[REDACTED_EMAIL]", scrubbed)
+    return scrubbed
+
+
 def redact_data(value: Any) -> Any:
-    """Recursively redact sensitive fields from dictionaries and lists."""
+    """Recursively redact sensitive fields and patterns from dicts, lists, and strings."""
     if isinstance(value, dict):
         sanitized: dict[str, Any] = {}
         for key, item in value.items():
@@ -46,6 +62,8 @@ def redact_data(value: Any) -> Any:
         return sanitized
     if isinstance(value, list):
         return [redact_data(entry) for entry in value]
+    if isinstance(value, str):
+        return redact_text(value)
     return value
 
 
@@ -63,13 +81,13 @@ class StructuredJsonFormatter(logging.Formatter):
             "level": record.levelname,
             "service": self._service_name,
             "logger": record.name,
-            "message": record.getMessage(),
+            "message": redact_text(record.getMessage()),
         }
         extra_context = getattr(record, "context", None)
         if isinstance(extra_context, dict):
             payload["context"] = redact_data(extra_context)
         if record.exc_info:
-            payload["exception"] = self.formatException(record.exc_info)
+            payload["exception"] = redact_text(self.formatException(record.exc_info))
         return json.dumps(payload, default=str)
 
 
