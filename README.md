@@ -8,7 +8,7 @@ Travellers create journeys with check-in intervals, grace periods, and verified 
 
 ---
 
-## Current Status: Milestone 9.5 Complete — Sub-Phase 6 (UI Polish, Android Setup Guide & Device Verification)
+## Current Status: Milestone 10 Complete — Deployment, E2E Demo & Final Verification (Ready for AWS Deploy & Release Tag)
 
 - **Target AWS Region:** `ap-south-1` (Mumbai)
 - **Web Frontend Stack (`frontend/`):** React, TypeScript, Vite, React Router, TanStack Query, Cognito / Mock Auth, Responsive PWA
@@ -68,8 +68,14 @@ With both servers running, open `http://localhost:5173` — Vite proxies `/api/*
 ### 3. Android Mobile App (`mobile/`)
 See [docs/android_setup.md](docs/android_setup.md) for local Expo Go wireless/USB ADB setup, Firebase FCM `google-services.json`, AWS SNS Platform Application (`SnsFcmPlatformApplicationArn`), and EAS APK build commands.
 
-### 4. AWS SAM Deployment (Optional — When Ready for Live `ap-south-1` Dev Stack)
-Before deploying, configure an AWS Budget alert (e.g. \$5 USD) in the AWS Billing Console and install AWS CLI v2 + AWS SAM CLI:
+### 4. End-to-End Local Demo & Measured Benchmark
+Run a complete 19-call traveller-to-contact safety lifecycle (`me`, Android device registration, contact OTP, journey + replay, check-in, location consent + `ANDROID` telemetry, temporary share + revocation, overdue push simulation, SOS, and false-alarm cancellation) using mock providers (zero real SMS):
+```powershell
+.\backend\.venv\Scripts\python.exe scripts\demo_and_benchmark.py --iterations 10
+```
+
+### 5. AWS SAM Deployment (Optional — When Ready for Live `ap-south-1` Dev / Prod Stack)
+Before deploying, configure an AWS Budget alert (e.g. \$5 USD) in the AWS Billing Console and review cost assumptions in [docs/aws_assumptions_and_costs.md](docs/aws_assumptions_and_costs.md). Deploy manually via SAM CLI (`infra/samconfig.toml.example` or `infra/parameters/prod.json`) or via the gated GitHub Actions workflow `.github/workflows/deploy.yml`:
 ```powershell
 cd infra
 Copy-Item samconfig.toml.example samconfig.toml
@@ -96,4 +102,5 @@ sam delete --stack-name nightshield-dev --region ap-south-1
 | [docs/implementation.md](docs/implementation.md) | Milestone-by-milestone delivery roadmap (M0–M10) |
 | [docs/antigravity_instruction.md](docs/antigravity_instruction.md) | Engineering protocol, reliability, safety, and Git rules |
 | [docs/android_setup.md](docs/android_setup.md) | Android Expo Go ADB workflow, Firebase FCM + AWS SNS push config, EAS APK build & verification checklist |
+| [docs/deployment_and_verification.md](docs/deployment_and_verification.md) | Unified architecture diagram, AWS SAM + CI/CD deployment guide, measured benchmarks, regression report & limitations |
 | [docs/adr/](docs/adr/) | Architecture Decision Records |

@@ -1,0 +1,11 @@
+{
+  "Parameters": {
+    "Environment": "prod",
+    "AllowedOrigin": "https://app.nightshield.example.com",
+    "LogRetentionDays": "30",
+    "EnablePitr": "true",
+    "NotificationProvider": "mock",
+    "EnableRealSms": "false",
+    "SnsFcmPlatformApplicationArn": ""
+  }
+}

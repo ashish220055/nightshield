@@ -249,6 +249,8 @@ Acceptance: - Fresh deployment follows docs. - Full traveller-to-contact
 demo works. - All tests pass. - No fake metrics, fake links or
 unverified claims. - User approves final release and tags the version.
 
+Status: **M10** implementation and local/device verification complete — see `docs/deployment_and_verification.md` for architecture diagram, AWS SAM + `.github/workflows/deploy.yml` deployment steps, measured `scripts/demo_and_benchmark.py` latencies, and final regression matrix. Live AWS stack deployment awaits user execution/approval.
+
 ## 6. Required test strategy
 
 ### Unit tests
