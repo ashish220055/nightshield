@@ -1,0 +1,19 @@
+/* NightShield accessible dark-first design tokens */
+:root {
+  --ns-bg-primary: #0b1120;
+  --ns-bg-surface: #111a2e;
+  --ns-bg-elevated: #18233c;
+  --ns-border: #2a3958;
+  --ns-text-primary: #f1f5f9;
+  --ns-text-secondary: #94a3b8;
+  --ns-accent: #38bdf8;
+  --ns-accent-strong: #0284c7;
+  --ns-safe: #2dd4bf;
+  --ns-warn: #fbbf24;
+  --ns-danger: #f87171;
+  --ns-radius-sm: 0.5rem;
+  --ns-radius-md: 0.875rem;
+  --ns-radius-lg: 1.25rem;
+  --ns-shadow: 0 12px 32px rgba(2, 6, 23, 0.45);
+  --ns-font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}

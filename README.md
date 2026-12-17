@@ -8,12 +8,61 @@ Travellers create journeys with check-in intervals, grace periods, and verified 
 
 ---
 
-## Current Status: Milestone 0 (Repository & Architecture Freeze)
+## Current Status: Milestone 1 (Project Foundation & Local Development)
 
 - **Target AWS Region:** `ap-south-1` (Mumbai)
-- **Frontend Stack:** React, TypeScript, Vite, Responsive PWA
+- **Frontend Stack:** React, TypeScript, Vite, React Router, TanStack Query, Responsive PWA
 - **Backend Stack:** Python 3.12, AWS Lambda, API Gateway HTTP API, Amazon Cognito, DynamoDB, EventBridge Scheduler, SQS + DLQ, SNS (mocked by default), CloudWatch
 - **IaC & CI/CD:** AWS SAM / CloudFormation, GitHub Actions
+
+---
+
+## Local Development Setup
+
+### Prerequisites
+- Python `3.12`
+- Node.js `22+` and `npm`
+
+### 1. Backend Setup & Local Server
+```powershell
+py -3.12 -m venv backend\.venv
+.\backend\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt -r backend\requirements-dev.txt
+Copy-Item backend\.env.example backend\.env
+```
+
+Run backend lint, typecheck, and tests:
+```powershell
+cd backend
+.\.venv\Scripts\ruff.exe check .
+.\.venv\Scripts\ruff.exe format --check .
+.\.venv\Scripts\mypy.exe src tests
+.\.venv\Scripts\pytest.exe tests -v
+```
+
+Start the local backend server (invokes the Lambda health handlers directly on `http://127.0.0.1:8000`):
+```powershell
+cd backend
+.\.venv\Scripts\python.exe -m src.shared.local_dev_server
+```
+
+### 2. Frontend Setup & Local Dev Server
+```powershell
+cd frontend
+Copy-Item .env.example .env
+npm install
+npm run dev
+```
+
+Run frontend checks:
+```powershell
+cd frontend
+npm run lint
+npm run typecheck
+npm run test
+npm run build
+```
+
+With both servers running, open `http://localhost:5173` — Vite proxies `/api/*` requests to `http://127.0.0.1:8000`.
 
 ---
 

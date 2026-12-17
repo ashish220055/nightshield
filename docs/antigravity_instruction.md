@@ -144,11 +144,13 @@ change.
 
 ## 8. Git rules
 
--   Work on a feature branch per milestone.
+-   Work directly on `main` unless a separate branch is explicitly
+    requested, waiting for user approval before each milestone.
 -   Inspect `git status` before changing files.
 -   Do not overwrite user modifications.
--   Do not commit automatically unless explicitly authorized.
--   Never force-push.
+-   Commit and push completed, verified milestones to `origin/main` as
+    explicitly authorized by the user.
+-   Never force-push or rewrite Git history.
 -   Keep each milestone reviewable and independently testable.
 
 ## 9. Handling ambiguity or architecture changes

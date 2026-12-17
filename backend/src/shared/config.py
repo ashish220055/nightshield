@@ -1,0 +1,47 @@
+"""Application configuration loaded from environment variables."""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from typing import Literal
+
+from pydantic import Field, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Typed runtime settings for NightShield Lambda handlers and local server."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+    app_env: Literal["local", "dev", "staging", "prod"] = "local"
+    service_name: str = Field(default="nightshield-api", min_length=1)
+    aws_region: str = Field(default="ap-south-1", min_length=1)
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+
+    notification_provider: Literal["mock", "sns"] = "mock"
+    enable_real_sms: bool = False
+    enable_dynamodb_check: bool = False
+
+    local_server_host: str = "127.0.0.1"
+    local_server_port: int = Field(default=8000, ge=1024, le=65535)
+
+    @model_validator(mode="after")
+    def validate_sms_guardrails(self) -> Settings:
+        """Prevent real SMS from being enabled alongside the mock provider or local env."""
+        if self.enable_real_sms and self.notification_provider != "sns":
+            raise ValueError("ENABLE_REAL_SMS=true requires NOTIFICATION_PROVIDER=sns")
+        if self.enable_real_sms and self.app_env == "local":
+            raise ValueError("ENABLE_REAL_SMS cannot be enabled in local environment")
+        return self
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    """Return cached runtime settings."""
+    return Settings()
