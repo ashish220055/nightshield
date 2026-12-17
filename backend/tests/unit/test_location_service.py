@@ -218,3 +218,29 @@ def test_submit_location_enforces_rate_limit_and_24h_ttl_retention() -> None:
     # After 24h TTL expires, repository hides expired coordinates even before DynamoDB sweeps.
     clock.advance(86400)
     assert location_repo.get_latest(journey_id) is None
+
+
+def test_submit_location_records_android_source_and_rejects_unknown_source() -> None:
+    _, location_service, location_repo, clock, user, journey_id = _setup()
+    android_req = SubmitLocationRequest(
+        latitude=12.9716,
+        longitude=77.5946,
+        accuracy_meters=8.0,
+        recorded_at=clock.utc_now(),
+        source="ANDROID",
+    )
+    location_service.submit_location(user.user_id, journey_id, android_req)
+    latest = location_repo.get_latest(journey_id)
+    assert latest is not None
+    assert latest.source == "ANDROID"
+
+    with pytest.raises(ValidationError):
+        SubmitLocationRequest.model_validate(
+            {
+                "latitude": 12.9716,
+                "longitude": 77.5946,
+                "accuracy_meters": 8.0,
+                "recorded_at": clock.utc_now_iso(),
+                "source": "IOS_UNKNOWN",
+            }
+        )

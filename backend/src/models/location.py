@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from datetime import UTC, datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -18,7 +19,7 @@ class LocationPoint(BaseModel):
     accuracy_meters: float = Field(ge=0.0, le=10000.0)
     recorded_at: str
     received_at: str
-    source: str = "PWA"
+    source: Literal["PWA", "ANDROID"] = "PWA"
     expires_at_epoch: int
 
 
@@ -29,6 +30,7 @@ class SubmitLocationRequest(BaseModel):
     longitude: float = Field(ge=-180.0, le=180.0)
     accuracy_meters: float = Field(ge=0.0, le=10000.0)
     recorded_at: datetime
+    source: Literal["PWA", "ANDROID"] = "PWA"
 
     @field_validator("latitude", "longitude", "accuracy_meters")
     @classmethod

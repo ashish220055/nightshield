@@ -211,7 +211,7 @@ bearer credential.
   `accuracy_meters`        number   Browser-provided accuracy
   `recorded_at`            string   Device time
   `received_at`            string   Server time
-  `source`                 string   `PWA`
+  `source`                 string   `PWA` or `ANDROID`
   `expires_at_epoch`       number   TTL / retention
 
 Reject impossible coordinates, excessive update rates, stale/future
@@ -255,6 +255,27 @@ conflict.
   `occurred_at`   string   UTC ISO-8601
 
 Never store raw share tokens, precise coordinates, phone numbers, or email addresses inside `JourneyEvents`.
+
+## 10A. DeviceTokens (Multi-Device Android FCM Push)
+
+**Partition key:** `user_id`  
+**Sort key:** `device_id` (client-generated stable installation UUID)
+
+  Attribute             Type     Notes
+  --------------------- -------- ---------------------------------------------------
+  `user_id`             string   Cognito `sub`
+  `device_id`           string   Unique device installation ID
+  `platform`            string   `ANDROID`
+  `push_provider`       string   `FCM`
+  `endpoint_arn`        string   AWS SNS Platform Endpoint ARN (never exposed in API)
+  `token_fingerprint`   string   SHA-256 prefix/hash for audit without logging raw token
+  `enabled`             boolean  Disabled on `EndpointDisabled`, expiry, or logout
+  `app_version`         string   Optional client version
+  `created_at`          string   UTC ISO-8601
+  `updated_at`          string   UTC ISO-8601
+  `last_seen_at`        string   UTC ISO-8601
+
+Never log raw FCM registration tokens or SNS endpoint ARNs in application logs. Support multiple active devices per user and delete/disable endpoints cleanly on logout or invalid-token errors (`EndpointDisabled` / `InvalidParameter`).
 
 ## 11. EventBridge Scheduler records
 

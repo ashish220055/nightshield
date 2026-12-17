@@ -220,6 +220,20 @@ documented mitigation. - DLQ and notification backlog are visible. -
 Logs contain correlation IDs but no secrets or precise location. -
 Recovery/runbook steps are tested.
 
+### M9.5 --- Native Android Application (6 Sub-Phases)
+
+Deliver across 6 gated sub-phases (`mobile/` + minimal backend FCM/device
+support) **before executing M10**:
+
+1. Mobile architecture, docs alignment, `SubmitLocationRequest.source`, and Expo Router scaffold.
+2. Cognito SRP/refresh authentication + encrypted `expo-secure-store` + mock parity.
+3. Full journey, check-in countdown, contacts, history, and Web<->Android state sync.
+4. SOS confirmation/false-alarm UX + multi-device FCM remote push via AWS SNS Platform Application (`DeviceTokens`, `POST/DELETE /me/devices`, token refresh/expiry handling) + local reminder fallback.
+5. Android background location foreground service (`expo-location` + `expo-task-manager`), 2-stage permissions, auto-stop on revocation/terminal state, and temporary share-link management.
+6. Mobile UI polish, EAS Build (`development`/`preview` APK profiles), Android setup guide, and real Android device + Web cross-platform testing.
+
+Acceptance: - Same AWS backend, Cognito User Pool, and API endpoints power Web & Android seamlessly. - Multi-device FCM tokens register, refresh, disable cleanly on `EndpointDisabled`/logout, and backend remains the sole deadline/escalation engine. - Background location & push notifications are only marked real-device-verified after testing on physical Android hardware.
+
 ### M10 --- Deployment, demo and final verification
 
 Deliver: - Production-like AWS deployment instructions. - GitHub Actions

@@ -1,7 +1,7 @@
 # NightShield Threat Model (Finalized M9)
 
 > **Status:** Finalized & verified in Milestone 9
-> **Scope:** Traveller PWA, Public Share View, API Gateway HTTP API, Cognito, Python 3.12 Lambdas, DynamoDB, EventBridge Scheduler, SQS/DLQ, SNS/Mock Notification pipeline, and CloudWatch Observability.
+> **Scope:** Traveller PWA, Native Android App (`mobile/`), Public Share View, API Gateway HTTP API, Cognito, Python 3.12 Lambdas, DynamoDB (incl. `DeviceTokens`), EventBridge Scheduler, SQS/DLQ, SNS (SMS/Email + FCM Mobile Push), and CloudWatch Observability.
 
 ---
 

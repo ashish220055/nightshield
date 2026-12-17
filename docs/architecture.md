@@ -32,13 +32,13 @@ incident has occurred.
 ## 3. High-level AWS architecture
 
 ``` text
-Traveller PWA / Trusted Contact Web View
+Traveller PWA / Android App / Trusted Contact Web View
                 |
           HTTPS / WSS
                 |
        Amazon API Gateway
          |            |
-      Cognito      WebSocket API (optional phase)
+      Cognito      Push Token API (`/me/devices`)
          |
    AWS Lambda functions
          |
@@ -48,17 +48,17 @@ DynamoDB                 EventBridge Scheduler
    |                          |
    |                    Deadline / reminder events
    |                          |
-   +--------------------> Deadline Processor Lambda
+   +--------------------> Reminder / Deadline / Escalation Lambdas
                               |
-                       Conditional state update
-                              |
-                       Notification Outbox
-                              |
-                     Outbox Dispatcher Lambda
-                              |
-                         Amazon SNS
-                              |
-                SMS / email to trusted contacts
+              +---------------+---------------+
+              |                               |
+       Notification Outbox             Amazon SNS (FCM)
+              |                               |
+     Outbox Dispatcher Lambda          Android Push Alerts
+              |
+         Amazon SNS
+              |
+SMS / email to trusted contacts
 
 CloudWatch Logs, Metrics, Alarms, X-Ray
 AWS SAM / CloudFormation for infrastructure
@@ -112,6 +112,32 @@ a modern build tool. It should work well on mobile screens and support
 installability. The PWA is not a substitute for native background
 location guarantees: browser background execution and push delivery vary
 by platform.
+
+### Native Android Client (`mobile/`)
+
+Extend NightShield with a native Android application built with React
+Native, Expo, TypeScript, Expo Router, and EAS Build connecting to the
+exact same API Gateway endpoints, Cognito User Pool, and DynamoDB
+state:
+
+-   **Secure Auth & Session:** `amazon-cognito-identity-js` + encrypted
+    `expo-secure-store` storage with automatic refresh-token rotation and
+    `401` re-authentication recovery.
+-   **Background Location & Privacy:** Opt-in, two-step foreground then
+    background Android permissions (`expo-location` +
+    `expo-task-manager`) running an explicit Android Foreground Service
+    notification during active consented journeys; automatically stops on
+    consent revocation, journey completion, or `409` server state change
+    from Web. Never claims uninterrupted tracking if OEM battery saver or
+    OS restrictions suspend execution.
+-   **Notifications & Remote FCM Push:** Registers per-device Android FCM
+    tokens via Firebase + AWS SNS Platform Application (`POST /me/devices`,
+    `DELETE /me/devices/{deviceId}`) for multi-device traveller push
+    alerts (`CHECKIN_REMINDER`, `JOURNEY_OVERDUE`, `ESCALATION_STARTED`),
+    with local scheduled `expo-notifications` reminders as an optional
+    offline fallback. **The AWS backend remains the single source of truth
+    for deadlines and escalation—never depend on Android push wake-up to
+    trigger safety workflows.**
 
 Primary screens: - Landing page and safety explanation. - Sign-up /
 sign-in. - Traveller dashboard with active journey. - Create journey

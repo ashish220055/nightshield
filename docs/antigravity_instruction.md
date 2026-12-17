@@ -60,13 +60,13 @@ force-push.
 ## 3. Architecture rules
 
 -   AWS serverless architecture as defined in `architecture.md`.
--   React + TypeScript PWA frontend.
+-   React + TypeScript PWA frontend (`frontend/`) and Expo React Native Android client (`mobile/`) sharing the single AWS backend.
 -   Python Lambda backend.
 -   Cognito for authentication.
 -   DynamoDB as source of truth.
 -   EventBridge Scheduler for timed events.
 -   SQS + DLQ and a notification outbox for reliable dispatch.
--   SNS adapter for configured SMS/email delivery.
+-   SNS adapter for configured SMS/email delivery and AWS SNS Platform Application (FCM) for optional Android push notifications.
 -   AWS SAM / CloudFormation for infrastructure.
 -   CloudWatch for observability.
 

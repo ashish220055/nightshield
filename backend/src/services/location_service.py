@@ -81,7 +81,7 @@ class LocationService:
             accuracy_meters=request.accuracy_meters,
             recorded_at=format_utc_iso(request.recorded_at),
             received_at=now_iso,
-            source="PWA",
+            source=request.source,
             expires_at_epoch=expires_at_epoch,
         )
         self._locations.add_point(point)

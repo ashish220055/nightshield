@@ -8,10 +8,11 @@ Travellers create journeys with check-in intervals, grace periods, and verified 
 
 ---
 
-## Current Status: Milestone 9 (Observability, Security & Resilience)
+## Current Status: Milestone 9.5 — Sub-Phase 1 (Android App Foundation & Docs)
 
 - **Target AWS Region:** `ap-south-1` (Mumbai)
-- **Frontend Stack:** React, TypeScript, Vite, React Router, TanStack Query, Cognito / Mock Auth, Responsive PWA
+- **Web Frontend Stack (`frontend/`):** React, TypeScript, Vite, React Router, TanStack Query, Cognito / Mock Auth, Responsive PWA
+- **Android Mobile Stack (`mobile/`):** React Native, Expo, TypeScript, Expo Router, `expo-secure-store`, `expo-notifications`, `expo-location`, EAS Build
 - **Backend Stack:** Python 3.12, AWS Lambda, API Gateway HTTP API (Cognito JWT Authorizer), Amazon Cognito, DynamoDB (`Users`, `TrustedContacts`, `Journeys`, `CheckIns`, `JourneyEvents`, `NotificationOutbox`, `ShareLinks`, `JourneyLocations`, `IdempotencyRecords`), EventBridge Scheduler, SQS + DLQ, SNS (mocked by default), CloudWatch
 - **IaC & CI/CD:** AWS SAM (`infra/template.yaml`), GitHub Actions
 

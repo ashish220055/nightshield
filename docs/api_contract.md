@@ -73,12 +73,19 @@ Every state transition appends an immutable record to `JourneyEvents`.
 - **`GET /api/v1/health/live`** -> `200 OK`: `{ "status": "ok", "service": "nightshield-api", "timestamp": "..." }`
 - **`GET /api/v1/health/ready`** -> `200 OK` / `503`: verifies DynamoDB / dependencies are reachable.
 
-### Identity & Profile (JWT Required)
+### Identity, Profile & Push Devices (JWT Required)
 - **`GET /api/v1/me`**
   - `200 OK`: `{ "user_id", "display_name", "email", "phone_e164", "timezone", "preferences", "active_journey_id", "created_at", "updated_at" }`
 - **`PATCH /api/v1/me`**
   - Body: `{ "display_name"?, "phone_e164"?, "timezone"?, "preferences"? }` (validated IANA timezone & E.164 phone).
   - `200 OK`: updated profile.
+- **`POST /api/v1/me/devices`** (M9.5 Android FCM)
+  - Body: `{ "device_id": "<uuid>", "platform": "ANDROID", "fcm_token": "<token>", "app_version"?: "0.1.0" }`
+  - Creates or refreshes an AWS SNS Platform Endpoint for `(user_id, device_id)` in `DeviceTokens`.
+  - `200 OK`: `{ "device_id", "platform", "enabled": true, "updated_at" }` (never echoes raw `fcm_token` or `endpoint_arn`).
+- **`DELETE /api/v1/me/devices/{deviceId}`** (M9.5 Android FCM)
+  - Deregisters and disables `(user_id, deviceId)` on sign-out and cleans up the SNS endpoint best-effort.
+  - `200 OK`: `{ "device_id", "deleted": true }`.
 
 ### Trusted Contacts (JWT Required)
 - **`GET /api/v1/contacts`** -> `200 OK`: `{ "items": [ { "contact_id", "name", "phone_e164", "email", "relationship", "verification_status", "verified_at", "notification_channels", "created_at" } ] }`
@@ -123,8 +130,8 @@ Every state transition appends an immutable record to `JourneyEvents`.
 - **`POST /api/v1/journeys/{id}/sos`** (Requires `Idempotency-Key`)
   - Body: `{ "confirmed": true, "note"?: "Optional short context" }` (`confirmed` must equal `true`).
   - `200 OK`: transitions to `ESCALATING`, creates immediate SOS outbox items for verified journey contacts.
-- **`POST /api/v1/journeys/{id}/location`** (M7)
-  - Body: `{ "latitude": 12.9716, "longitude": 77.5946, "accuracy_meters": 18, "recorded_at": "..." }`
+- **`POST /api/v1/journeys/{id}/location`** (M7, extended M9.5)
+  - Body: `{ "latitude": 12.9716, "longitude": 77.5946, "accuracy_meters": 18, "recorded_at": "...", "source"?: "PWA" | "ANDROID" }` (`source` defaults to `"PWA"` for backward compatibility).
   - Rejected with `409` unless journey is non-terminal AND `location_sharing_enabled == true`. Rate-limited (min 15s between accepted points).
 - **`PATCH /api/v1/journeys/{id}/location-consent`** (M7)
   - Body: `{ "enabled": true | false }`

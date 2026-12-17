@@ -21,6 +21,8 @@ SENSITIVE_KEYS: frozenset[str] = frozenset(
         "code",
         "destination",
         "email",
+        "endpoint_arn",
+        "fcm_token",
         "lat",
         "latitude",
         "lng",
