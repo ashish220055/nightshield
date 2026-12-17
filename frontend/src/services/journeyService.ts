@@ -7,6 +7,7 @@ import type {
   MockNotificationMessage,
   NotificationHistoryResponse,
   SubmitLocationRequest,
+  TriggerSosRequest,
 } from "../types/api";
 import { apiFetch } from "./apiClient";
 
@@ -168,4 +169,18 @@ export function updateLocationConsent(
       body: JSON.stringify({ enabled }),
     },
   );
+}
+
+export function triggerSos(
+  token: string,
+  journeyId: string,
+  payload: TriggerSosRequest,
+  idempotencyKey?: string,
+): Promise<Journey> {
+  return apiFetch<Journey>(`/api/v1/journeys/${encodeURIComponent(journeyId)}/sos`, {
+    method: "POST",
+    token,
+    headers: { "Idempotency-Key": idempotencyKey ?? generateIdempotencyKey() },
+    body: JSON.stringify(payload),
+  });
 }

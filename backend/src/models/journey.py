@@ -111,6 +111,28 @@ class CancelJourneyRequest(BaseModel):
         return trimmed or None
 
 
+class TriggerSosRequest(BaseModel):
+    """Confirmed SOS payload for POST /api/v1/journeys/{id}/sos."""
+
+    confirmed: bool
+    note: str | None = Field(default=None, max_length=280)
+
+    @field_validator("confirmed")
+    @classmethod
+    def require_explicit_confirmation(cls, value: bool) -> bool:
+        if not value:
+            raise ValueError("Explicit confirmation (confirmed=true) is required to trigger SOS.")
+        return value
+
+    @field_validator("note")
+    @classmethod
+    def normalize_note(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        trimmed = value.strip()
+        return trimmed or None
+
+
 class JourneyResponse(BaseModel):
     """API representation of a journey."""
 

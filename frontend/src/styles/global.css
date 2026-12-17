@@ -45,7 +45,8 @@ a:hover {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
+  flex-wrap: wrap;
+  gap: 0.75rem 1rem;
 }
 
 .ns-brand {
@@ -59,7 +60,8 @@ a:hover {
 
 .ns-nav {
   display: flex;
-  gap: 1rem;
+  flex-wrap: wrap;
+  gap: 0.65rem 1rem;
   font-size: 0.95rem;
 }
 
@@ -184,6 +186,35 @@ a:hover {
   background-color: var(--ns-accent-strong);
   border-color: var(--ns-accent);
   color: #f8fafc;
+}
+
+.ns-button-danger {
+  background-color: #991b1b;
+  border-color: var(--ns-danger);
+  color: #f8fafc;
+}
+
+.ns-button-danger:hover {
+  background-color: #b91c1c;
+  border-color: #fca5a5;
+}
+
+.ns-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background-color: rgba(2, 6, 23, 0.75);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+
+.ns-modal {
+  width: 100%;
+  max-width: 32rem;
+  max-height: 90vh;
+  overflow-y: auto;
 }
 
 .ns-button:disabled {

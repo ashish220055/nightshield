@@ -8,10 +8,16 @@ from typing import Any
 from pydantic import ValidationError
 
 from src.integrations.eventbridge_scheduler import EventBridgeSchedulerAdapter
-from src.integrations.interfaces import SchedulerAdapter
-from src.integrations.mocks import MockSchedulerAdapter
+from src.integrations.interfaces import OutboxQueueAdapter, SchedulerAdapter
+from src.integrations.mocks import MockOutboxQueueAdapter, MockSchedulerAdapter
+from src.integrations.sqs_queue import SqsOutboxQueueAdapter
 from src.models.checkin import ConfirmCheckInRequest
-from src.models.journey import CancelJourneyRequest, CreateJourneyRequest, JourneyEventListResponse
+from src.models.journey import (
+    CancelJourneyRequest,
+    CreateJourneyRequest,
+    JourneyEventListResponse,
+    TriggerSosRequest,
+)
 from src.models.location import LocationConsentRequest, SubmitLocationRequest
 from src.models.notification import NotificationHistoryResponse
 from src.models.share import CreateShareRequest, ShareListResponse
@@ -52,6 +58,15 @@ def _build_scheduler_adapter(settings: Settings) -> SchedulerAdapter:
             region=settings.aws_region,
         )
     return MockSchedulerAdapter()
+
+
+def _build_queue_adapter(settings: Settings) -> OutboxQueueAdapter:
+    if settings.outbox_queue_url:
+        return SqsOutboxQueueAdapter(
+            queue_url=settings.outbox_queue_url,
+            region=settings.aws_region,
+        )
+    return MockOutboxQueueAdapter()
 
 
 def build_default_journey_services(
@@ -103,6 +118,7 @@ def build_default_journey_services(
         contact_repository=contact_repo,
         journey_repository=journey_repo,
         user_repository=user_repo,
+        queue=_build_queue_adapter(settings),
         clock=clock,
         max_attempts=settings.max_notification_attempts,
     )
@@ -550,6 +566,38 @@ def journeys_handler(
                 "journeys.cancelled",
                 request_id=request_id,
                 journey_id=journey_id,
+                outcome="ok",
+            )
+            return json_response(status_code, body, request_id=request_id)
+
+        if method == "POST" and raw_path.endswith("/sos"):
+            idem_key = validate_idempotency_key(
+                _get_header(event, "Idempotency-Key"),
+                required=True,
+            )
+            payload = parse_json_body(event)
+            try:
+                sos_req = TriggerSosRequest.model_validate(payload)
+            except ValidationError as exc:
+                raise validation_error_from_pydantic("Invalid SOS payload.", exc) from exc
+
+            status_code, body, replayed = i_service.execute(
+                user_id=auth_user.user_id,
+                operation=f"trigger_sos:{journey_id}",
+                client_key=idem_key,
+                request_payload={"journey_id": journey_id, **payload},
+                action=lambda: (
+                    200,
+                    j_service.trigger_sos(auth_user.user_id, journey_id, sos_req).model_dump(),
+                ),
+            )
+            log_event(
+                logger,
+                logging.INFO,
+                "journeys.sos_triggered",
+                request_id=request_id,
+                journey_id=journey_id,
+                replayed=replayed,
                 outcome="ok",
             )
             return json_response(status_code, body, request_id=request_id)

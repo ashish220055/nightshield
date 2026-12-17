@@ -116,7 +116,8 @@ _LOCAL_SHARE_SERVICE = ShareService(
 _CONTACT_VERIFY_PATTERN = re.compile(r"^/api/v1/contacts/([^/]+)/verify$")
 _CONTACT_ITEM_PATTERN = re.compile(r"^/api/v1/contacts/([^/]+)$")
 _JOURNEY_SUB_PATTERN = re.compile(
-    r"^/api/v1/journeys/([^/]+)/(events|notifications|shares|location|location-consent|start|check-ins|safe-arrival|cancel)$"
+    r"^/api/v1/journeys/([^/]+)/"
+    r"(events|notifications|shares|location|location-consent|start|check-ins|safe-arrival|cancel|sos)$"
 )
 _JOURNEY_SHARE_ITEM_PATTERN = re.compile(r"^/api/v1/journeys/([^/]+)/shares/([^/]+)$")
 _PUBLIC_SHARE_PATTERN = re.compile(r"^/api/v1/public/shares/([^/]+)$")

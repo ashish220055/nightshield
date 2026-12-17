@@ -71,3 +71,5 @@ def test_sam_template_enforces_core_security_and_cost_settings() -> None:
     assert "ShareLinksTable:" in content
     assert "JourneyLocationsTable:" in content
     assert "PublicSharesFunction:" in content
+    assert "TriggerSos:" in content
+    assert "OUTBOX_QUEUE_URL:" in content

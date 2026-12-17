@@ -4,6 +4,8 @@ import { Link } from "react-router-dom";
 import { useAuth } from "../app/authContextDef";
 import { CheckInCountdown } from "../components/CheckInCountdown";
 import { JourneyStatusBadge } from "../components/JourneyStatusBadge";
+import { RiskIndicatorCard } from "../components/RiskIndicatorCard";
+import { SosConfirmDialog } from "../components/SosConfirmDialog";
 import { ApiError } from "../services/apiClient";
 import { listContacts } from "../services/contactService";
 import {
@@ -16,6 +18,7 @@ import {
   simulateLocalDeadline,
   simulateLocalEscalation,
   startJourney,
+  triggerSos,
 } from "../services/journeyService";
 
 function defaultArrivalLocalInput(): string {
@@ -40,6 +43,8 @@ export function JourneysPage() {
   const [startImmediately, setStartImmediately] = useState(true);
   const [formError, setFormError] = useState<string | null>(null);
   const [submitIdemKey, setSubmitIdemKey] = useState(generateIdempotencyKey);
+  const [sosDialogOpen, setSosDialogOpen] = useState(false);
+  const [sosIdemKey, setSosIdemKey] = useState(generateIdempotencyKey);
 
   const journeysQuery = useQuery({
     queryKey: ["journeys", session?.userId],
@@ -106,6 +111,7 @@ export function JourneysPage() {
         | "checkin"
         | "safe"
         | "cancel"
+        | "false-alarm"
         | "simulate-deadline"
         | "simulate-escalation";
       journeyId: string;
@@ -114,11 +120,29 @@ export function JourneysPage() {
       if (action === "start") return startJourney(token, journeyId);
       if (action === "checkin") return confirmCheckIn(token, journeyId, checkinId);
       if (action === "safe") return markSafeArrival(token, journeyId);
+      if (action === "false-alarm") {
+        return cancelJourney(token, journeyId, "False alarm - traveller confirmed safe");
+      }
       if (action === "simulate-deadline") return simulateLocalDeadline(token, journeyId);
       if (action === "simulate-escalation") return simulateLocalEscalation(token, journeyId);
       return cancelJourney(token, journeyId);
     },
     onSuccess: () => invalidateAll(),
+  });
+
+  const sosMutation = useMutation({
+    mutationFn: ({ journeyId, note }: { journeyId: string; note: string }) =>
+      triggerSos(
+        token,
+        journeyId,
+        { confirmed: true, note: note || undefined },
+        sosIdemKey,
+      ),
+    onSuccess: () => {
+      setSosDialogOpen(false);
+      setSosIdemKey(generateIdempotencyKey());
+      invalidateAll();
+    },
   });
 
   function toggleContact(contactId: string) {
@@ -205,11 +229,28 @@ export function JourneysPage() {
                 className="ns-button"
                 disabled={actionMutation.isPending}
                 onClick={() =>
-                  actionMutation.mutate({ action: "cancel", journeyId: activeJourney.journey_id })
+                  actionMutation.mutate({
+                    action: activeJourney.status === "ESCALATING" ? "false-alarm" : "cancel",
+                    journeyId: activeJourney.journey_id,
+                  })
                 }
               >
-                Cancel Journey
+                {activeJourney.status === "ESCALATING" ? "Cancel False Alarm" : "Cancel Journey"}
               </button>
+              {(activeJourney.status === "ACTIVE" || activeJourney.status === "OVERDUE") && (
+                <button
+                  type="button"
+                  className="ns-button ns-button-danger"
+                  disabled={actionMutation.isPending}
+                  onClick={() => {
+                    setSosIdemKey(generateIdempotencyKey());
+                    sosMutation.reset();
+                    setSosDialogOpen(true);
+                  }}
+                >
+                  Trigger SOS
+                </button>
+              )}
               {authMode === "mock" && activeJourney.status === "ACTIVE" && (
                 <button
                   type="button"
@@ -254,6 +295,28 @@ export function JourneysPage() {
             </p>
           )}
         </section>
+      )}
+
+      {activeJourney && <RiskIndicatorCard journey={activeJourney} />}
+
+      {activeJourney && (
+        <SosConfirmDialog
+          isOpen={sosDialogOpen}
+          isSubmitting={sosMutation.isPending}
+          errorMessage={
+            sosMutation.isError
+              ? sosMutation.error instanceof ApiError
+                ? sosMutation.error.message
+                : "Failed to trigger SOS."
+              : null
+          }
+          destinationLabel={activeJourney.destination_label}
+          contactCount={activeJourney.contact_ids.length}
+          onConfirm={(note) =>
+            sosMutation.mutate({ journeyId: activeJourney.journey_id, note })
+          }
+          onClose={() => setSosDialogOpen(false)}
+        />
       )}
 
       <section className="ns-card" aria-labelledby="create-journey-heading">

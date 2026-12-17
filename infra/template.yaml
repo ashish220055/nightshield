@@ -592,6 +592,7 @@ Resources:
           SCHEDULER_ROLE_ARN: !GetAtt SchedulerExecutionRole.Arn
           REMINDER_LAMBDA_ARN: !GetAtt ReminderProcessorFunction.Arn
           DEADLINE_LAMBDA_ARN: !GetAtt DeadlineProcessorFunction.Arn
+          OUTBOX_QUEUE_URL: !Ref NotificationDispatchQueue
       Policies:
         - Statement:
             - Effect: Allow
@@ -620,6 +621,14 @@ Resources:
               Action:
                 - dynamodb:Query
               Resource: !Sub "${NotificationOutboxTable.Arn}/index/JourneyNotificationsIndex"
+            - Effect: Allow
+              Action:
+                - dynamodb:PutItem
+              Resource: !GetAtt NotificationOutboxTable.Arn
+            - Effect: Allow
+              Action:
+                - sqs:SendMessage
+              Resource: !GetAtt NotificationDispatchQueue.Arn
             - Effect: Allow
               Action:
                 - dynamodb:GetItem
@@ -771,6 +780,14 @@ Resources:
             ApiId: !Ref NightShieldHttpApi
             Path: /api/v1/journeys/{id}/shares/{shareId}
             Method: DELETE
+            Auth:
+              Authorizer: CognitoJwtAuthorizer
+        TriggerSos:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref NightShieldHttpApi
+            Path: /api/v1/journeys/{id}/sos
+            Method: POST
             Auth:
               Authorizer: CognitoJwtAuthorizer
 

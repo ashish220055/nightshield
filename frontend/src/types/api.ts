@@ -252,3 +252,8 @@ export interface PublicShareData {
   last_updated_at: string;
   location: PublicLocationView | null;
 }
+
+export interface TriggerSosRequest {
+  confirmed: boolean;
+  note?: string | null;
+}

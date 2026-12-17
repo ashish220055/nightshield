@@ -1,17 +1,30 @@
+import { Link } from "react-router-dom";
 import { StatusCard } from "../components/StatusCard";
 
 export function LandingPage() {
   return (
     <div className="ns-grid" style={{ gap: "1.25rem" }}>
       <section className="ns-card">
-        <span className="ns-badge ns-badge-ok">Milestone 1 Foundation</span>
+        <span className="ns-badge ns-badge-ok">Privacy-First Journey Safety PWA</span>
         <h1 style={{ marginTop: "0.75rem", marginBottom: "0.5rem" }}>
           Privacy-first solo journey monitoring
         </h1>
         <p className="ns-muted" style={{ marginTop: 0 }}>
           NightShield helps solo travellers schedule timed check-ins with verified trusted
-          contacts and share temporary, revocable journey status links.
+          contacts, trigger confirmed SOS alerts when urgent help is needed, and share temporary,
+          revocable journey status links.
         </p>
+        <div style={{ display: "flex", gap: "0.65rem", flexWrap: "wrap", marginTop: "1rem" }}>
+          <Link to="/journeys" className="ns-button ns-button-primary">
+            Open Journey Dashboard
+          </Link>
+          <Link to="/contacts" className="ns-button">
+            Manage Trusted Contacts
+          </Link>
+          <Link to="/sign-in" className="ns-button">
+            Sign In / Demo Mode
+          </Link>
+        </div>
       </section>
 
       <div className="ns-grid ns-grid-2">

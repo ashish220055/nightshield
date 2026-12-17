@@ -4,17 +4,21 @@ import { Link, useParams } from "react-router-dom";
 import { useAuth } from "../app/authContextDef";
 import { CheckInCountdown } from "../components/CheckInCountdown";
 import { JourneyStatusBadge } from "../components/JourneyStatusBadge";
+import { RiskIndicatorCard } from "../components/RiskIndicatorCard";
+import { SosConfirmDialog } from "../components/SosConfirmDialog";
 import { useJourneyLocation } from "../hooks/useJourneyLocation";
 import { ApiError } from "../services/apiClient";
 import {
   cancelJourney,
   confirmCheckIn,
   fetchMockNotifications,
+  generateIdempotencyKey,
   getJourney,
   listJourneyEvents,
   listJourneyNotifications,
   markSafeArrival,
   startJourney,
+  triggerSos,
   updateLocationConsent,
 } from "../services/journeyService";
 import { createShare, listShares, revokeShare } from "../services/shareService";
@@ -62,14 +66,19 @@ export function JourneyDetailPage() {
   const [shareIncludeDestination, setShareIncludeDestination] = useState(true);
   const [latestCreatedShare, setLatestCreatedShare] = useState<CreateShareResponse | null>(null);
   const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
+  const [sosDialogOpen, setSosDialogOpen] = useState(false);
+  const [sosIdemKey, setSosIdemKey] = useState(generateIdempotencyKey);
 
   const actionMutation = useMutation({
-    mutationFn: (action: "start" | "checkin" | "safe" | "cancel") => {
+    mutationFn: (action: "start" | "checkin" | "safe" | "cancel" | "false-alarm") => {
       if (action === "start") return startJourney(token, journeyId);
       if (action === "checkin") {
         return confirmCheckIn(token, journeyId, journey?.current_checkin?.checkin_id);
       }
       if (action === "safe") return markSafeArrival(token, journeyId);
+      if (action === "false-alarm") {
+        return cancelJourney(token, journeyId, "False alarm - traveller confirmed safe");
+      }
       return cancelJourney(token, journeyId);
     },
     onSuccess: () => {
@@ -126,6 +135,20 @@ export function JourneyDetailPage() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["journey-shares", journeyId] });
       void queryClient.invalidateQueries({ queryKey: ["journey-events", journeyId] });
+    },
+  });
+
+  const sosMutation = useMutation({
+    mutationFn: (note: string) =>
+      triggerSos(token, journeyId, { confirmed: true, note: note || undefined }, sosIdemKey),
+    onSuccess: () => {
+      setSosDialogOpen(false);
+      setSosIdemKey(generateIdempotencyKey());
+      void queryClient.invalidateQueries({ queryKey: ["journey", journeyId] });
+      void queryClient.invalidateQueries({ queryKey: ["journey-events", journeyId] });
+      void queryClient.invalidateQueries({ queryKey: ["journey-notifications", journeyId] });
+      void queryClient.invalidateQueries({ queryKey: ["mock-notifications", journeyId] });
+      void queryClient.invalidateQueries({ queryKey: ["journeys", session?.userId] });
     },
   });
 
@@ -243,9 +266,27 @@ export function JourneyDetailPage() {
                   type="button"
                   className="ns-button"
                   disabled={actionMutation.isPending}
-                  onClick={() => actionMutation.mutate("cancel")}
+                  onClick={() =>
+                    actionMutation.mutate(
+                      journey.status === "ESCALATING" ? "false-alarm" : "cancel",
+                    )
+                  }
                 >
-                  Cancel
+                  {journey.status === "ESCALATING" ? "Cancel False Alarm" : "Cancel"}
+                </button>
+              )}
+              {(journey.status === "ACTIVE" || journey.status === "OVERDUE") && (
+                <button
+                  type="button"
+                  className="ns-button ns-button-danger"
+                  disabled={actionMutation.isPending}
+                  onClick={() => {
+                    setSosIdemKey(generateIdempotencyKey());
+                    sosMutation.reset();
+                    setSosDialogOpen(true);
+                  }}
+                >
+                  Trigger SOS
                 </button>
               )}
             </div>
@@ -267,6 +308,28 @@ export function JourneyDetailPage() {
             </p>
           )}
         </section>
+      )}
+
+      {journey && (
+        <RiskIndicatorCard journey={journey} isLocationStale={locationState.isStale} />
+      )}
+
+      {journey && (
+        <SosConfirmDialog
+          isOpen={sosDialogOpen}
+          isSubmitting={sosMutation.isPending}
+          errorMessage={
+            sosMutation.isError
+              ? sosMutation.error instanceof ApiError
+                ? sosMutation.error.message
+                : "Failed to trigger SOS."
+              : null
+          }
+          destinationLabel={journey.destination_label}
+          contactCount={journey.contact_ids.length}
+          onConfirm={(note) => sosMutation.mutate(note)}
+          onClose={() => setSosDialogOpen(false)}
+        />
       )}
 
       {journey && (

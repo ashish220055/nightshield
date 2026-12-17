@@ -21,6 +21,7 @@ from src.models.journey import (
     JourneyEventResponse,
     JourneyListResponse,
     JourneyResponse,
+    TriggerSosRequest,
 )
 from src.models.user import UserProfile
 from src.repositories.interfaces import (
@@ -259,6 +260,73 @@ class JourneyService:
             metadata=metadata,
         )
 
+    def trigger_sos(
+        self,
+        user_id: str,
+        journey_id: str,
+        request: TriggerSosRequest,
+    ) -> JourneyResponse:
+        if not request.confirmed:
+            raise ValidationAppError("Explicit SOS confirmation is required.")
+
+        journey = self._load_owned_journey(user_id, journey_id)
+        next_status = resolve_transition(journey.status, "sos")
+        now_iso = self._clock.utc_now_iso()
+        next_version = journey.version + 1
+        next_level = max(journey.escalation_level, 1)
+
+        pending_checkin, cancelled_checkin = self._prepare_pending_checkin_cancellation(journey)
+        updated = journey.model_copy(
+            update={
+                "status": next_status,
+                "escalation_level": next_level,
+                "next_checkin_due_at": None,
+                "version": next_version,
+                "updated_at": now_iso,
+            }
+        )
+        metadata: dict[str, Any] = {
+            "status": next_status,
+            "escalation_level": next_level,
+            "version": next_version,
+            "has_note": bool(request.note),
+        }
+        event = self._build_event(
+            journey_id=journey_id,
+            event_type="SOS_TRIGGERED",
+            actor_type="TRAVELLER",
+            summary="Traveller manually triggered SOS alert for verified contacts.",
+            metadata=metadata,
+            occurred_at=now_iso,
+        )
+        saved = self._journeys.transition_journey(
+            journey_id=journey_id,
+            expected_version=journey.version,
+            expected_status=journey.status,
+            updated_journey=updated,
+            event=event,
+            release_active_guard=False,
+            expected_checkin_id=pending_checkin.checkin_id if pending_checkin else None,
+            expected_checkin_status="PENDING" if pending_checkin else None,
+            updated_checkin=cancelled_checkin,
+        )
+        if pending_checkin is not None and self._checkin_service is not None:
+            self._checkin_service.cleanup_checkin_schedules(pending_checkin)
+        if self._notifications is not None:
+            self._notifications.queue_for_verified_contacts(
+                saved,
+                event_id=event.event_id,
+                template_key="SOS_ALERT",
+                payload_extra={"escalation_level": next_level},
+            )
+
+        summary_obj = (
+            CurrentCheckInSummary.from_record(cancelled_checkin)
+            if cancelled_checkin is not None
+            else self._hydrate_checkin_summary(saved)
+        )
+        return JourneyResponse.from_record(saved, current_checkin=summary_obj)
+
     def update_location_consent(
         self,
         user_id: str,
@@ -320,13 +388,7 @@ class JourneyService:
         now_iso = self._clock.utc_now_iso()
         next_version = journey.version + 1
 
-        pending_checkin: CheckIn | None = None
-        cancelled_checkin: CheckIn | None = None
-        if journey.current_checkin_id and self._checkins is not None:
-            loaded_checkin = self._checkins.get_by_id(journey_id, journey.current_checkin_id)
-            if loaded_checkin is not None and loaded_checkin.status == "PENDING":
-                pending_checkin = loaded_checkin
-                cancelled_checkin = loaded_checkin.model_copy(update={"status": "CANCELLED"})
+        pending_checkin, cancelled_checkin = self._prepare_pending_checkin_cancellation(journey)
 
         updates: dict[str, Any] = {
             "status": next_status,
@@ -378,6 +440,17 @@ class JourneyService:
             else self._hydrate_checkin_summary(saved)
         )
         return JourneyResponse.from_record(saved, current_checkin=summary_obj)
+
+    def _prepare_pending_checkin_cancellation(
+        self,
+        journey: Journey,
+    ) -> tuple[CheckIn | None, CheckIn | None]:
+        if not journey.current_checkin_id or self._checkins is None:
+            return None, None
+        loaded_checkin = self._checkins.get_by_id(journey.journey_id, journey.current_checkin_id)
+        if loaded_checkin is None or loaded_checkin.status != "PENDING":
+            return None, None
+        return loaded_checkin, loaded_checkin.model_copy(update={"status": "CANCELLED"})
 
     def _to_response(self, journey: Journey) -> JourneyResponse:
         return JourneyResponse.from_record(
