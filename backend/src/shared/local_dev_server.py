@@ -11,15 +11,31 @@ from urllib.parse import urlparse
 from uuid import uuid4
 
 from src.handlers.health import live_handler, ready_handler
+from src.handlers.me import get_me_handler
+from src.repositories.memory_user_repository import InMemoryUserRepository
+from src.services.user_service import UserService
+from src.shared.clock import SystemClock
 from src.shared.config import get_settings
 from src.shared.errors import build_error_envelope
 from src.shared.logging import get_logger, log_event
 
 HandlerFn = Callable[[dict[str, Any], Any], dict[str, Any]]
 
+_LOCAL_USER_REPOSITORY = InMemoryUserRepository()
+_LOCAL_USER_SERVICE = UserService(repository=_LOCAL_USER_REPOSITORY, clock=SystemClock())
+
+
+def _local_me_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
+    settings = get_settings()
+    if settings.app_env == "local" and not settings.allow_local_auth_bypass:
+        settings = settings.model_copy(update={"allow_local_auth_bypass": True})
+    return get_me_handler(event, context, service=_LOCAL_USER_SERVICE, settings=settings)
+
+
 ROUTES: dict[tuple[str, str], HandlerFn] = {
     ("GET", "/api/v1/health/live"): live_handler,
     ("GET", "/api/v1/health/ready"): ready_handler,
+    ("GET", "/api/v1/me"): _local_me_handler,
 }
 
 

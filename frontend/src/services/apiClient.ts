@@ -21,15 +21,21 @@ export function buildApiUrl(path: string): string {
   return `${API_BASE}${normalizedPath}`;
 }
 
-export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+export interface ApiFetchOptions extends RequestInit {
+  token?: string;
+}
+
+export async function apiFetch<T>(path: string, init?: ApiFetchOptions): Promise<T> {
+  const { token, headers: customHeaders, ...restInit } = init ?? {};
   let response: Response;
   try {
     response = await fetch(buildApiUrl(path), {
-      ...init,
+      ...restInit,
       headers: {
         Accept: "application/json",
-        ...(init?.body ? { "Content-Type": "application/json" } : {}),
-        ...init?.headers,
+        ...(restInit.body ? { "Content-Type": "application/json" } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...customHeaders,
       },
     });
   } catch {

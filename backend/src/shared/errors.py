@@ -45,6 +45,16 @@ class AppError(Exception):
         self.details = details or {}
 
 
+class UnauthorizedError(AppError):
+    status_code = 401
+    code = "UNAUTHORIZED"
+
+
+class ForbiddenError(AppError):
+    status_code = 403
+    code = "FORBIDDEN"
+
+
 class ValidationAppError(AppError):
     status_code = 422
     code = "VALIDATION_ERROR"

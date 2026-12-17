@@ -27,3 +27,20 @@ export interface ReadyHealthResponse {
   timestamp: string;
   checks: DependencyCheck[];
 }
+
+export interface UserPreferences {
+  reminder_lead_seconds: number;
+  preferred_channel: "SMS" | "EMAIL";
+}
+
+export interface UserProfile {
+  user_id: string;
+  display_name: string;
+  email: string | null;
+  phone_e164: string | null;
+  timezone: string;
+  preferences: UserPreferences;
+  active_journey_id: string | null;
+  created_at: string;
+  updated_at: string;
+}

@@ -149,3 +149,50 @@ a:hover {
 .ns-list li + li {
   margin-top: 0.45rem;
 }
+
+.ns-form {
+  display: grid;
+  gap: 1rem;
+  margin-top: 1rem;
+}
+
+.ns-field {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.ns-label {
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.ns-input {
+  width: 100%;
+  padding: 0.65rem 0.8rem;
+  border-radius: var(--ns-radius-sm);
+  border: 1px solid var(--ns-border);
+  background-color: var(--ns-bg-primary);
+  color: var(--ns-text-primary);
+  font: inherit;
+}
+
+.ns-input:focus-visible {
+  border-color: var(--ns-accent);
+}
+
+.ns-button-primary {
+  background-color: var(--ns-accent-strong);
+  border-color: var(--ns-accent);
+  color: #f8fafc;
+}
+
+.ns-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.ns-error-text {
+  color: var(--ns-danger);
+  font-size: 0.9rem;
+  margin: 0;
+}

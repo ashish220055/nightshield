@@ -1,0 +1,10 @@
+{
+  "Parameters": {
+    "Environment": "dev",
+    "AllowedOrigin": "http://localhost:5173",
+    "LogRetentionDays": "14",
+    "EnablePitr": "false",
+    "NotificationProvider": "mock",
+    "EnableRealSms": "false"
+  }
+}

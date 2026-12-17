@@ -5,12 +5,14 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from src.integrations.interfaces import HealthCheckable
 from src.integrations.mocks import (
     MockContactVerificationAdapter,
     MockNotificationProvider,
     MockOutboxQueueAdapter,
     MockSchedulerAdapter,
 )
+from src.repositories.dynamo_user_repository import DynamoHealthCheck
 from src.services.health_service import HealthService
 from src.shared.clock import Clock, SystemClock
 from src.shared.config import Settings, get_settings
@@ -23,17 +25,25 @@ def build_default_health_service(
     settings: Settings | None = None,
     clock: Clock | None = None,
 ) -> HealthService:
-    """Construct HealthService wired with local mock adapters for M1."""
+    """Construct HealthService wired with mock adapters and optional DynamoDB check."""
     resolved_settings = settings or get_settings()
+    dependencies: list[HealthCheckable] = [
+        MockNotificationProvider(),
+        MockContactVerificationAdapter(),
+        MockSchedulerAdapter(),
+        MockOutboxQueueAdapter(),
+    ]
+    if resolved_settings.enable_dynamodb_check:
+        dependencies.append(
+            DynamoHealthCheck(
+                table_name=resolved_settings.users_table_name,
+                region=resolved_settings.aws_region,
+            )
+        )
     return HealthService(
         settings=resolved_settings,
         clock=clock or SystemClock(),
-        dependencies=[
-            MockNotificationProvider(),
-            MockContactVerificationAdapter(),
-            MockSchedulerAdapter(),
-            MockOutboxQueueAdapter(),
-        ],
+        dependencies=dependencies,
     )
 
 

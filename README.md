@@ -8,12 +8,12 @@ Travellers create journeys with check-in intervals, grace periods, and verified 
 
 ---
 
-## Current Status: Milestone 1 (Project Foundation & Local Development)
+## Current Status: Milestone 2 (AWS Infrastructure & Identity)
 
 - **Target AWS Region:** `ap-south-1` (Mumbai)
-- **Frontend Stack:** React, TypeScript, Vite, React Router, TanStack Query, Responsive PWA
-- **Backend Stack:** Python 3.12, AWS Lambda, API Gateway HTTP API, Amazon Cognito, DynamoDB, EventBridge Scheduler, SQS + DLQ, SNS (mocked by default), CloudWatch
-- **IaC & CI/CD:** AWS SAM / CloudFormation, GitHub Actions
+- **Frontend Stack:** React, TypeScript, Vite, React Router, TanStack Query, Cognito / Mock Auth, Responsive PWA
+- **Backend Stack:** Python 3.12, AWS Lambda, API Gateway HTTP API (Cognito JWT Authorizer), Amazon Cognito, DynamoDB (`Users`), EventBridge Scheduler, SQS + DLQ, SNS (mocked by default), CloudWatch
+- **IaC & CI/CD:** AWS SAM (`infra/template.yaml`), GitHub Actions
 
 ---
 
@@ -62,7 +62,21 @@ npm run test
 npm run build
 ```
 
-With both servers running, open `http://localhost:5173` — Vite proxies `/api/*` requests to `http://127.0.0.1:8000`.
+With both servers running, open `http://localhost:5173` — Vite proxies `/api/*` requests to `http://127.0.0.1:8000`. In local mock auth mode, you can sign up, enter `123456` to confirm email, sign in, and view `/account` (`GET /api/v1/me`).
+
+### 3. AWS SAM Deployment (Optional — When Ready for Live `ap-south-1` Dev Stack)
+Before deploying, configure an AWS Budget alert (e.g. \$5 USD) in the AWS Billing Console and install AWS CLI v2 + AWS SAM CLI:
+```powershell
+cd infra
+Copy-Item samconfig.toml.example samconfig.toml
+sam validate --template-file template.yaml
+sam build --template-file template.yaml
+sam deploy --config-file samconfig.toml
+```
+To delete the stack and stop all resources cleanly:
+```powershell
+sam delete --stack-name nightshield-dev --region ap-south-1
+```
 
 ---
 

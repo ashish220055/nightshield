@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { useAuth } from "../app/authContextDef";
 import { OfflineBanner } from "./OfflineBanner";
 
 interface LayoutProps {
@@ -7,6 +8,8 @@ interface LayoutProps {
 }
 
 export function Layout({ children }: LayoutProps) {
+  const { session } = useAuth();
+
   return (
     <div>
       <header className="ns-header">
@@ -17,6 +20,14 @@ export function Layout({ children }: LayoutProps) {
           </Link>
           <nav className="ns-nav" aria-label="Primary navigation">
             <Link to="/">Overview</Link>
+            {session ? (
+              <Link to="/account">Account</Link>
+            ) : (
+              <>
+                <Link to="/sign-in">Sign in</Link>
+                <Link to="/sign-up">Sign up</Link>
+              </>
+            )}
           </nav>
         </div>
       </header>

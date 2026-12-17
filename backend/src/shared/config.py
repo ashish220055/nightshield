@@ -28,16 +28,23 @@ class Settings(BaseSettings):
     enable_real_sms: bool = False
     enable_dynamodb_check: bool = False
 
+    allow_local_auth_bypass: bool = False
+    users_table_name: str = "nightshield-local-users"
+    cognito_user_pool_id: str = ""
+    cognito_client_id: str = ""
+
     local_server_host: str = "127.0.0.1"
     local_server_port: int = Field(default=8000, ge=1024, le=65535)
 
     @model_validator(mode="after")
-    def validate_sms_guardrails(self) -> Settings:
-        """Prevent real SMS from being enabled alongside the mock provider or local env."""
+    def validate_guardrails(self) -> Settings:
+        """Prevent unsafe SMS or auth settings outside intended environments."""
         if self.enable_real_sms and self.notification_provider != "sns":
             raise ValueError("ENABLE_REAL_SMS=true requires NOTIFICATION_PROVIDER=sns")
         if self.enable_real_sms and self.app_env == "local":
             raise ValueError("ENABLE_REAL_SMS cannot be enabled in local environment")
+        if self.allow_local_auth_bypass and self.app_env != "local":
+            raise ValueError("ALLOW_LOCAL_AUTH_BYPASS can only be enabled when APP_ENV=local")
         return self
 
 

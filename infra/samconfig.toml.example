@@ -1,0 +1,11 @@
+# Copy to infra/samconfig.toml (gitignored) before running `sam deploy`.
+version = 0.1
+
+[default.deploy.parameters]
+stack_name = "nightshield-dev"
+resolve_s3 = true
+s3_prefix = "nightshield-dev"
+region = "ap-south-1"
+confirm_changeset = true
+capabilities = "CAPABILITY_IAM"
+parameter_overrides = "Environment=dev AllowedOrigin=http://localhost:5173 LogRetentionDays=14 EnablePitr=false NotificationProvider=mock EnableRealSms=false"

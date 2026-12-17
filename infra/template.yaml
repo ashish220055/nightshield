@@ -1,0 +1,240 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: NightShield serverless backend, Cognito identity, and DynamoDB foundation (M2).
+
+Parameters:
+  Environment:
+    Type: String
+    Default: dev
+    AllowedValues:
+      - dev
+      - staging
+      - prod
+    Description: Deployment environment name.
+  AllowedOrigin:
+    Type: String
+    Default: http://localhost:5173
+    Description: Allowed CORS origin for the NightShield PWA frontend.
+  LogRetentionDays:
+    Type: Number
+    Default: 14
+    AllowedValues: [7, 14, 30, 90]
+    Description: CloudWatch Logs retention period in days.
+  EnablePitr:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: Enable DynamoDB Point-in-Time Recovery (recommended true for staging/prod).
+  NotificationProvider:
+    Type: String
+    Default: mock
+    AllowedValues: [mock, sns]
+    Description: Notification provider mode (keep mock until SMS compliance/budgets verified).
+  EnableRealSms:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: Explicit safety switch to enable real SMS dispatch.
+
+Conditions:
+  UsePitr: !Equals [!Ref EnablePitr, "true"]
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Architectures:
+      - x86_64
+    Timeout: 10
+    MemorySize: 256
+    Environment:
+      Variables:
+        APP_ENV: !Ref Environment
+        SERVICE_NAME: !Sub "nightshield-api-${Environment}"
+        LOG_LEVEL: INFO
+        NOTIFICATION_PROVIDER: !Ref NotificationProvider
+        ENABLE_REAL_SMS: !Ref EnableRealSms
+        ENABLE_DYNAMODB_CHECK: "true"
+        ALLOW_LOCAL_AUTH_BYPASS: "false"
+        USERS_TABLE_NAME: !Ref UsersTable
+        COGNITO_USER_POOL_ID: !Ref UserPool
+        COGNITO_CLIENT_ID: !Ref UserPoolClient
+
+Resources:
+  UsersTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "nightshield-${Environment}-users"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: user_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: user_id
+          KeyType: HASH
+      SSESpecification:
+        SSEEnabled: true
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: !If [UsePitr, true, false]
+
+  UserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: !Sub "nightshield-${Environment}-users"
+      UsernameAttributes:
+        - email
+      AutoVerifiedAttributes:
+        - email
+      AccountRecoverySetting:
+        RecoveryMechanisms:
+          - Name: verified_email
+            Priority: 1
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 10
+          RequireLowercase: true
+          RequireUppercase: true
+          RequireNumbers: true
+          RequireSymbols: true
+      Schema:
+        - Name: email
+          Required: true
+          Mutable: true
+
+  UserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      ClientName: !Sub "nightshield-${Environment}-web"
+      UserPoolId: !Ref UserPool
+      GenerateSecret: false
+      PreventUserExistenceErrors: ENABLED
+      ExplicitAuthFlows:
+        - ALLOW_USER_SRP_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+        - ALLOW_USER_PASSWORD_AUTH
+      SupportedIdentityProviders:
+        - COGNITO
+
+  NightShieldHttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: $default
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 20
+        ThrottlingRateLimit: 10
+      CorsConfiguration:
+        AllowOrigins:
+          - !Ref AllowedOrigin
+        AllowMethods:
+          - GET
+          - POST
+          - PATCH
+          - DELETE
+          - OPTIONS
+        AllowHeaders:
+          - Authorization
+          - Content-Type
+          - Idempotency-Key
+      Auth:
+        Authorizers:
+          CognitoJwtAuthorizer:
+            IdentitySource: $request.header.Authorization
+            JwtConfiguration:
+              issuer: !Sub "https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPool}"
+              audience:
+                - !Ref UserPoolClient
+
+  HealthLiveLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/nightshield-${Environment}-health-live"
+      RetentionInDays: !Ref LogRetentionDays
+
+  HealthReadyLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/nightshield-${Environment}-health-ready"
+      RetentionInDays: !Ref LogRetentionDays
+
+  MeLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/nightshield-${Environment}-me"
+      RetentionInDays: !Ref LogRetentionDays
+
+  HealthLiveFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: HealthLiveLogGroup
+    Properties:
+      FunctionName: !Sub "nightshield-${Environment}-health-live"
+      CodeUri: ../backend
+      Handler: src.handlers.health.live_handler
+      Events:
+        GetHealthLive:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref NightShieldHttpApi
+            Path: /api/v1/health/live
+            Method: GET
+
+  HealthReadyFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: HealthReadyLogGroup
+    Properties:
+      FunctionName: !Sub "nightshield-${Environment}-health-ready"
+      CodeUri: ../backend
+      Handler: src.handlers.health.ready_handler
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:DescribeTable
+              Resource: !GetAtt UsersTable.Arn
+      Events:
+        GetHealthReady:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref NightShieldHttpApi
+            Path: /api/v1/health/ready
+            Method: GET
+
+  MeFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: MeLogGroup
+    Properties:
+      FunctionName: !Sub "nightshield-${Environment}-me"
+      CodeUri: ../backend
+      Handler: src.handlers.me.get_me_handler
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:UpdateItem
+              Resource: !GetAtt UsersTable.Arn
+      Events:
+        GetMe:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref NightShieldHttpApi
+            Path: /api/v1/me
+            Method: GET
+            Auth:
+              Authorizer: CognitoJwtAuthorizer
+
+Outputs:
+  ApiBaseUrl:
+    Description: Base URL for the NightShield HTTP API
+    Value: !Sub "https://${NightShieldHttpApi}.execute-api.${AWS::Region}.amazonaws.com"
+  CognitoUserPoolId:
+    Description: Cognito User Pool ID
+    Value: !Ref UserPool
+  CognitoUserPoolClientId:
+    Description: Cognito SPA Client ID
+    Value: !Ref UserPoolClient
+  UsersTableName:
+    Description: DynamoDB Users table name
+    Value: !Ref UsersTable
+  AwsRegion:
+    Description: Deployment AWS region
+    Value: !Ref AWS::Region
