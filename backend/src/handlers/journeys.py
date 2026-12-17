@@ -12,17 +12,23 @@ from src.integrations.interfaces import SchedulerAdapter
 from src.integrations.mocks import MockSchedulerAdapter
 from src.models.checkin import ConfirmCheckInRequest
 from src.models.journey import CancelJourneyRequest, CreateJourneyRequest, JourneyEventListResponse
+from src.models.location import LocationConsentRequest, SubmitLocationRequest
 from src.models.notification import NotificationHistoryResponse
+from src.models.share import CreateShareRequest, ShareListResponse
 from src.repositories.dynamo_checkin_repository import DynamoCheckInRepository
 from src.repositories.dynamo_contact_repository import DynamoContactRepository
 from src.repositories.dynamo_idempotency_repository import DynamoIdempotencyRepository
 from src.repositories.dynamo_journey_repository import DynamoJourneyRepository
+from src.repositories.dynamo_location_repository import DynamoLocationRepository
 from src.repositories.dynamo_outbox_repository import DynamoNotificationOutboxRepository
+from src.repositories.dynamo_share_repository import DynamoShareRepository
 from src.repositories.dynamo_user_repository import DynamoUserRepository
 from src.services.checkin_service import CheckInService
 from src.services.idempotency_service import IdempotencyService, validate_idempotency_key
 from src.services.journey_service import JourneyService
+from src.services.location_service import LocationService
 from src.services.notification_service import NotificationService
+from src.services.share_service import ShareService
 from src.shared.auth import extract_authenticated_user
 from src.shared.clock import SystemClock
 from src.shared.config import Settings, get_settings
@@ -50,8 +56,15 @@ def _build_scheduler_adapter(settings: Settings) -> SchedulerAdapter:
 
 def build_default_journey_services(
     settings: Settings,
-) -> tuple[JourneyService, CheckInService, IdempotencyService, NotificationService]:
-    """Construct Journey, CheckIn, Idempotency, and Notification services backed by DynamoDB."""
+) -> tuple[
+    JourneyService,
+    CheckInService,
+    IdempotencyService,
+    NotificationService,
+    LocationService,
+    ShareService,
+]:
+    """Construct Journey, CheckIn, Idempotency, Notification, Location, and Share services."""
     clock = SystemClock()
     journey_repo = DynamoJourneyRepository(
         journeys_table_name=settings.journeys_table_name,
@@ -74,6 +87,15 @@ def build_default_journey_services(
     )
     outbox_repo = DynamoNotificationOutboxRepository(
         table_name=settings.outbox_table_name,
+        region=settings.aws_region,
+    )
+    location_repo = DynamoLocationRepository(
+        table_name=settings.journey_locations_table_name,
+        clock=clock,
+        region=settings.aws_region,
+    )
+    share_repo = DynamoShareRepository(
+        table_name=settings.share_links_table_name,
         region=settings.aws_region,
     )
     notification_service = NotificationService(
@@ -111,7 +133,28 @@ def build_default_journey_services(
         clock=clock,
         ttl_seconds=settings.idempotency_ttl_seconds,
     )
-    return journey_service, checkin_service, idempotency_service, notification_service
+    location_service = LocationService(
+        journey_repository=journey_repo,
+        location_repository=location_repo,
+        clock=clock,
+        min_interval_seconds=settings.location_min_interval_seconds,
+        retention_seconds=settings.location_retention_seconds,
+    )
+    share_service = ShareService(
+        share_repository=share_repo,
+        journey_repository=journey_repo,
+        location_repository=location_repo,
+        clock=clock,
+        location_stale_seconds=settings.location_stale_seconds,
+    )
+    return (
+        journey_service,
+        checkin_service,
+        idempotency_service,
+        notification_service,
+        location_service,
+        share_service,
+    )
 
 
 def _extract_method_and_path(event: dict[str, Any]) -> tuple[str, str]:
@@ -139,6 +182,18 @@ def _extract_journey_id(event: dict[str, Any], raw_path: str) -> str | None:
     parts = [part for part in raw_path.split("/") if part]
     if len(parts) >= 4 and parts[:3] == ["api", "v1", "journeys"]:
         return parts[3]
+    return None
+
+
+def _extract_share_id(event: dict[str, Any], raw_path: str) -> str | None:
+    path_params = event.get("pathParameters")
+    if isinstance(path_params, dict):
+        share_id = path_params.get("shareId")
+        if isinstance(share_id, str):
+            return share_id
+    parts = [part for part in raw_path.split("/") if part]
+    if len(parts) == 6 and parts[:3] == ["api", "v1", "journeys"] and parts[4] == "shares":
+        return parts[5]
     return None
 
 
@@ -179,6 +234,8 @@ def journeys_handler(
     checkin_service: CheckInService | None = None,
     idempotency_service: IdempotencyService | None = None,
     notification_service: NotificationService | None = None,
+    location_service: LocationService | None = None,
+    share_service: ShareService | None = None,
     settings: Settings | None = None,
 ) -> dict[str, Any]:
     """Dispatch /api/v1/journeys routes for authenticated callers."""
@@ -198,19 +255,25 @@ def journeys_handler(
             or checkin_service is None
             or idempotency_service is None
             or notification_service is None
+            or location_service is None
+            or share_service is None
         ):
-            def_journey, def_checkin, def_idem, def_notif = build_default_journey_services(
+            def_j, def_c, def_i, def_n, def_l, def_s = build_default_journey_services(
                 resolved_settings
             )
-            j_service = journey_service or def_journey
-            c_service = checkin_service or def_checkin
-            i_service = idempotency_service or def_idem
-            n_service = notification_service or def_notif
+            j_service = journey_service or def_j
+            c_service = checkin_service or def_c
+            i_service = idempotency_service or def_i
+            n_service = notification_service or def_n
+            l_service = location_service or def_l
+            s_service = share_service or def_s
         else:
             j_service = journey_service
             c_service = checkin_service
             i_service = idempotency_service
             n_service = notification_service
+            l_service = location_service
+            s_service = share_service
 
         method, raw_path = _extract_method_and_path(event)
 
@@ -287,6 +350,94 @@ def journeys_handler(
                 NotificationHistoryResponse(items=items).model_dump(),
                 request_id=request_id,
             )
+
+        if method == "GET" and raw_path.endswith("/shares"):
+            shares = s_service.list_shares(auth_user.user_id, journey_id)
+            log_event(
+                logger,
+                logging.INFO,
+                "journeys.shares_listed",
+                request_id=request_id,
+                journey_id=journey_id,
+                outcome="ok",
+            )
+            return json_response(
+                200,
+                ShareListResponse(items=shares).model_dump(),
+                request_id=request_id,
+            )
+
+        if method == "POST" and raw_path.endswith("/location"):
+            payload = parse_json_body(event)
+            try:
+                loc_req = SubmitLocationRequest.model_validate(payload)
+            except ValidationError as exc:
+                raise validation_error_from_pydantic("Invalid location payload.", exc) from exc
+            loc_resp = l_service.submit_location(auth_user.user_id, journey_id, loc_req)
+            log_event(
+                logger,
+                logging.INFO,
+                "journeys.location_accepted",
+                request_id=request_id,
+                journey_id=journey_id,
+                outcome="ok",
+            )
+            return json_response(200, loc_resp.model_dump(), request_id=request_id)
+
+        if method == "PATCH" and raw_path.endswith("/location-consent"):
+            payload = parse_json_body(event)
+            try:
+                consent_req = LocationConsentRequest.model_validate(payload)
+            except ValidationError as exc:
+                raise validation_error_from_pydantic("Invalid consent payload.", exc) from exc
+            updated_j = j_service.update_location_consent(
+                auth_user.user_id,
+                journey_id,
+                enabled=consent_req.enabled,
+            )
+            log_event(
+                logger,
+                logging.INFO,
+                "journeys.location_consent_updated",
+                request_id=request_id,
+                journey_id=journey_id,
+                enabled=consent_req.enabled,
+                outcome="ok",
+            )
+            return json_response(200, updated_j.model_dump(), request_id=request_id)
+
+        if method == "POST" and raw_path.endswith("/shares"):
+            raw_body = event.get("body")
+            payload = parse_json_body(event) if raw_body else {}
+            try:
+                share_req = CreateShareRequest.model_validate(payload)
+            except ValidationError as exc:
+                raise validation_error_from_pydantic("Invalid share payload.", exc) from exc
+            created_share = s_service.create_share(auth_user.user_id, journey_id, share_req)
+            log_event(
+                logger,
+                logging.INFO,
+                "journeys.share_created",
+                request_id=request_id,
+                journey_id=journey_id,
+                share_id=created_share.share_id,
+                outcome="ok",
+            )
+            return json_response(201, created_share.model_dump(), request_id=request_id)
+
+        share_id = _extract_share_id(event, raw_path)
+        if method == "DELETE" and share_id:
+            revoked = s_service.revoke_share(auth_user.user_id, journey_id, share_id)
+            log_event(
+                logger,
+                logging.INFO,
+                "journeys.share_revoked",
+                request_id=request_id,
+                journey_id=journey_id,
+                share_id=share_id,
+                outcome="ok",
+            )
+            return json_response(200, revoked.model_dump(), request_id=request_id)
 
         if method == "GET":
             journey = j_service.get_journey(auth_user.user_id, journey_id)

@@ -126,6 +126,9 @@ Every state transition appends an immutable record to `JourneyEvents`.
 - **`POST /api/v1/journeys/{id}/location`** (M7)
   - Body: `{ "latitude": 12.9716, "longitude": 77.5946, "accuracy_meters": 18, "recorded_at": "..." }`
   - Rejected with `409` unless journey is non-terminal AND `location_sharing_enabled == true`. Rate-limited (min 15s between accepted points).
+- **`PATCH /api/v1/journeys/{id}/location-consent`** (M7)
+  - Body: `{ "enabled": true | false }`
+  - Explicitly enables or revokes location sharing for a non-terminal journey; disabling immediately stops ingestion and hides location on public share views.
 - **`POST /api/v1/journeys/{id}/shares`**
   - Body: `{ "expires_in_seconds": 3600, "include_location": false, "include_destination": true }`
   - Generates 256-bit `secrets.token_urlsafe(32)`, stores SHA-256 `token_hash` only, returns raw `share_url` / `token` **once** in `201 Created` response.

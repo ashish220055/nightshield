@@ -3,8 +3,10 @@ import type {
   Journey,
   JourneyEventListResponse,
   JourneyListResponse,
+  LocationUpdateResponse,
   MockNotificationMessage,
   NotificationHistoryResponse,
+  SubmitLocationRequest,
 } from "../types/api";
 import { apiFetch } from "./apiClient";
 
@@ -136,4 +138,34 @@ export function cancelJourney(
     headers: { "Idempotency-Key": generateIdempotencyKey() },
     body: JSON.stringify(reason ? { reason } : {}),
   });
+}
+
+export function submitJourneyLocation(
+  token: string,
+  journeyId: string,
+  payload: SubmitLocationRequest,
+): Promise<LocationUpdateResponse> {
+  return apiFetch<LocationUpdateResponse>(
+    `/api/v1/journeys/${encodeURIComponent(journeyId)}/location`,
+    {
+      method: "POST",
+      token,
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+export function updateLocationConsent(
+  token: string,
+  journeyId: string,
+  enabled: boolean,
+): Promise<Journey> {
+  return apiFetch<Journey>(
+    `/api/v1/journeys/${encodeURIComponent(journeyId)}/location-consent`,
+    {
+      method: "PATCH",
+      token,
+      body: JSON.stringify({ enabled }),
+    },
+  );
 }

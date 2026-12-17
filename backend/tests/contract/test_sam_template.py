@@ -68,3 +68,6 @@ def test_sam_template_enforces_core_security_and_cost_settings() -> None:
     assert "NotificationDispatchDLQ:" in content
     assert "EscalationProcessorFunction:" in content
     assert "OutboxDispatcherFunction:" in content
+    assert "ShareLinksTable:" in content
+    assert "JourneyLocationsTable:" in content
+    assert "PublicSharesFunction:" in content

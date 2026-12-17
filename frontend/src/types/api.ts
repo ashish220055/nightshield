@@ -189,3 +189,66 @@ export interface MockNotificationMessage {
   template_key: string;
   message_text: string;
 }
+
+export interface SubmitLocationRequest {
+  latitude: number;
+  longitude: number;
+  accuracy_meters: number;
+  recorded_at: string;
+}
+
+export interface LocationUpdateResponse {
+  accepted: boolean;
+  received_at: string;
+  expires_at_epoch: number;
+}
+
+export interface PublicLocationView {
+  latitude: number;
+  longitude: number;
+  accuracy_meters: number;
+  recorded_at: string;
+  received_at: string;
+  is_stale: boolean;
+}
+
+export interface SharePermissions {
+  include_location: boolean;
+  include_destination: boolean;
+}
+
+export interface CreateShareRequest {
+  expires_in_seconds: number;
+  include_location: boolean;
+  include_destination: boolean;
+}
+
+export interface ShareSummary {
+  share_id: string;
+  journey_id: string;
+  permissions: SharePermissions;
+  expires_at: string;
+  revoked: boolean;
+  created_at: string;
+  last_accessed_at: string | null;
+}
+
+export interface CreateShareResponse extends ShareSummary {
+  token: string;
+  share_path: string;
+}
+
+export interface ShareListResponse {
+  items: ShareSummary[];
+}
+
+export interface PublicShareData {
+  status: JourneyStatus;
+  status_message: string;
+  destination_label: string | null;
+  started_at: string | null;
+  expected_arrival_at: string;
+  next_checkin_due_at: string | null;
+  last_updated_at: string;
+  location: PublicLocationView | null;
+}

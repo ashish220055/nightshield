@@ -8,7 +8,9 @@ from src.models.checkin import CheckIn
 from src.models.contact import TrustedContact
 from src.models.idempotency import IdempotencyRecord
 from src.models.journey import Journey, JourneyEvent
+from src.models.location import LocationPoint
 from src.models.notification import NotificationOutboxItem
+from src.models.share import ShareLink
 from src.models.user import UserPreferences, UserProfile
 
 
@@ -202,4 +204,40 @@ class NotificationOutboxRepository(Protocol):
         updated_at: str,
     ) -> NotificationOutboxItem:
         """Transition a claimed SENDING item to FAILED with sanitized error code."""
+        ...
+
+
+class LocationRepository(Protocol):
+    """Persistence contract for the DynamoDB JourneyLocations table."""
+
+    def add_point(self, point: LocationPoint) -> LocationPoint:
+        """Store a validated location point."""
+        ...
+
+    def get_latest(self, journey_id: str) -> LocationPoint | None:
+        """Return the latest non-expired location point for journey_id."""
+        ...
+
+
+class ShareRepository(Protocol):
+    """Persistence contract for the DynamoDB ShareLinks table."""
+
+    def create(self, share: ShareLink) -> ShareLink:
+        """Persist a hashed share link record."""
+        ...
+
+    def get_by_token_hash(self, token_hash: str) -> ShareLink | None:
+        """Look up a share link by its SHA-256 token_hash."""
+        ...
+
+    def list_by_journey(self, journey_id: str) -> list[ShareLink]:
+        """List share links belonging to journey_id."""
+        ...
+
+    def revoke(self, token_hash: str, *, owner_user_id: str) -> ShareLink:
+        """Mark a share link as revoked immediately."""
+        ...
+
+    def touch_last_accessed(self, token_hash: str, *, accessed_at: str) -> None:
+        """Best-effort update of last_accessed_at."""
         ...

@@ -61,6 +61,8 @@ Globals:
         JOURNEY_EVENTS_TABLE_NAME: !Ref JourneyEventsTable
         CHECKINS_TABLE_NAME: !Ref CheckInsTable
         OUTBOX_TABLE_NAME: !Ref NotificationOutboxTable
+        SHARE_LINKS_TABLE_NAME: !Ref ShareLinksTable
+        JOURNEY_LOCATIONS_TABLE_NAME: !Ref JourneyLocationsTable
         IDEMPOTENCY_TABLE_NAME: !Ref IdempotencyRecordsTable
         MAX_ESCALATION_LEVEL: "3"
         MAX_NOTIFICATION_ATTEMPTS: "3"
@@ -272,6 +274,59 @@ Resources:
     Properties:
       TopicName: !Sub "nightshield-${Environment}-alerts"
 
+  ShareLinksTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "nightshield-${Environment}-share-links"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: token_hash
+          AttributeType: S
+        - AttributeName: journey_id
+          AttributeType: S
+        - AttributeName: created_at
+          AttributeType: S
+      KeySchema:
+        - AttributeName: token_hash
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: JourneySharesIndex
+          KeySchema:
+            - AttributeName: journey_id
+              KeyType: HASH
+            - AttributeName: created_at
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+      TimeToLiveSpecification:
+        AttributeName: expires_at_epoch
+        Enabled: true
+      SSESpecification:
+        SSEEnabled: true
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: !If [UsePitr, true, false]
+
+  JourneyLocationsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "nightshield-${Environment}-journey-locations"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: journey_id
+          AttributeType: S
+        - AttributeName: recorded_at_seq
+          AttributeType: S
+      KeySchema:
+        - AttributeName: journey_id
+          KeyType: HASH
+        - AttributeName: recorded_at_seq
+          KeyType: RANGE
+      TimeToLiveSpecification:
+        AttributeName: expires_at_epoch
+        Enabled: true
+      SSESpecification:
+        SSEEnabled: true
+
   UserPool:
     Type: AWS::Cognito::UserPool
     Properties:
@@ -391,6 +446,12 @@ Resources:
     Type: AWS::Logs::LogGroup
     Properties:
       LogGroupName: !Sub "/aws/lambda/nightshield-${Environment}-outbox-dispatcher"
+      RetentionInDays: !Ref LogRetentionDays
+
+  PublicSharesLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/nightshield-${Environment}-public-shares"
       RetentionInDays: !Ref LogRetentionDays
 
   HealthLiveFunction:
@@ -576,6 +637,22 @@ Resources:
               Resource: !GetAtt TrustedContactsTable.Arn
             - Effect: Allow
               Action:
+                - dynamodb:Query
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:UpdateItem
+              Resource: !GetAtt ShareLinksTable.Arn
+            - Effect: Allow
+              Action:
+                - dynamodb:Query
+              Resource: !Sub "${ShareLinksTable.Arn}/index/JourneySharesIndex"
+            - Effect: Allow
+              Action:
+                - dynamodb:Query
+                - dynamodb:PutItem
+              Resource: !GetAtt JourneyLocationsTable.Arn
+            - Effect: Allow
+              Action:
                 - scheduler:CreateSchedule
                 - scheduler:DeleteSchedule
               Resource: !Sub "arn:aws:scheduler:${AWS::Region}:${AWS::AccountId}:schedule/${NightShieldScheduleGroup}/*"
@@ -654,6 +731,46 @@ Resources:
             ApiId: !Ref NightShieldHttpApi
             Path: /api/v1/journeys/{id}/cancel
             Method: POST
+            Auth:
+              Authorizer: CognitoJwtAuthorizer
+        SubmitLocation:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref NightShieldHttpApi
+            Path: /api/v1/journeys/{id}/location
+            Method: POST
+            Auth:
+              Authorizer: CognitoJwtAuthorizer
+        UpdateLocationConsent:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref NightShieldHttpApi
+            Path: /api/v1/journeys/{id}/location-consent
+            Method: PATCH
+            Auth:
+              Authorizer: CognitoJwtAuthorizer
+        CreateShare:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref NightShieldHttpApi
+            Path: /api/v1/journeys/{id}/shares
+            Method: POST
+            Auth:
+              Authorizer: CognitoJwtAuthorizer
+        ListShares:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref NightShieldHttpApi
+            Path: /api/v1/journeys/{id}/shares
+            Method: GET
+            Auth:
+              Authorizer: CognitoJwtAuthorizer
+        RevokeShare:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref NightShieldHttpApi
+            Path: /api/v1/journeys/{id}/shares/{shareId}
+            Method: DELETE
             Auth:
               Authorizer: CognitoJwtAuthorizer
 
@@ -752,6 +869,22 @@ Resources:
               Resource: !GetAtt TrustedContactsTable.Arn
             - Effect: Allow
               Action:
+                - dynamodb:Query
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:UpdateItem
+              Resource: !GetAtt ShareLinksTable.Arn
+            - Effect: Allow
+              Action:
+                - dynamodb:Query
+              Resource: !Sub "${ShareLinksTable.Arn}/index/JourneySharesIndex"
+            - Effect: Allow
+              Action:
+                - dynamodb:Query
+                - dynamodb:PutItem
+              Resource: !GetAtt JourneyLocationsTable.Arn
+            - Effect: Allow
+              Action:
                 - dynamodb:PutItem
               Resource:
                 - !GetAtt JourneyEventsTable.Arn
@@ -808,6 +941,39 @@ Resources:
             FunctionResponseTypes:
               - ReportBatchItemFailures
 
+  PublicSharesFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: PublicSharesLogGroup
+    Properties:
+      FunctionName: !Sub "nightshield-${Environment}-public-shares"
+      CodeUri: ../backend
+      Handler: src.handlers.public_shares.public_share_handler
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:UpdateItem
+              Resource: !GetAtt ShareLinksTable.Arn
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+              Resource: !GetAtt JourneysTable.Arn
+            - Effect: Allow
+              Action:
+                - dynamodb:Query
+              Resource: !GetAtt JourneyLocationsTable.Arn
+      Events:
+        GetPublicShare:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref NightShieldHttpApi
+            Path: /api/v1/public/shares/{token}
+            Method: GET
+            RouteSettings:
+              ThrottlingBurstLimit: 10
+              ThrottlingRateLimit: 5
+
 Outputs:
   ApiBaseUrl:
     Description: Base URL for the NightShield HTTP API
@@ -848,6 +1014,12 @@ Outputs:
   NotificationDispatchDLQUrl:
     Description: SQS Notification dead-letter queue URL
     Value: !Ref NotificationDispatchDLQ
+  ShareLinksTableName:
+    Description: DynamoDB ShareLinks table name
+    Value: !Ref ShareLinksTable
+  JourneyLocationsTableName:
+    Description: DynamoDB JourneyLocations table name
+    Value: !Ref JourneyLocationsTable
   AwsRegion:
     Description: Deployment AWS region
     Value: !Ref AWS::Region

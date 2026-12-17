@@ -8,6 +8,7 @@ from uuid import uuid4
 from src.domain.journey_state_machine import (
     JourneyAction,
     is_active_guarded_state,
+    is_terminal_state,
     resolve_transition,
 )
 from src.domain.notification_templates import TemplateKey
@@ -257,6 +258,52 @@ class JourneyService:
             summary="Journey cancelled by traveller.",
             metadata=metadata,
         )
+
+    def update_location_consent(
+        self,
+        user_id: str,
+        journey_id: str,
+        *,
+        enabled: bool,
+    ) -> JourneyResponse:
+        journey = self._load_owned_journey(user_id, journey_id)
+        if is_terminal_state(journey.status):
+            raise ConflictError(
+                "Cannot change location consent for a completed journey.",
+                code="INVALID_STATE_TRANSITION",
+            )
+        if journey.location_sharing_enabled == enabled:
+            return self._to_response(journey)
+
+        now_iso = self._clock.utc_now_iso()
+        next_version = journey.version + 1
+        updated = journey.model_copy(
+            update={
+                "location_sharing_enabled": enabled,
+                "version": next_version,
+                "updated_at": now_iso,
+            }
+        )
+        event = self._build_event(
+            journey_id=journey_id,
+            event_type="LOCATION_CONSENT_UPDATED",
+            actor_type="TRAVELLER",
+            summary=(
+                "Location sharing consent enabled."
+                if enabled
+                else "Location sharing consent revoked."
+            ),
+            metadata={"enabled": enabled, "version": next_version},
+            occurred_at=now_iso,
+        )
+        saved = self._journeys.transition_journey(
+            journey_id=journey_id,
+            expected_version=journey.version,
+            expected_status=journey.status,
+            updated_journey=updated,
+            event=event,
+        )
+        return self._to_response(saved)
 
     def _complete_journey(
         self,

@@ -36,6 +36,7 @@ export function JourneysPage() {
   const [intervalMinutes, setIntervalMinutes] = useState(15);
   const [graceMinutes, setGraceMinutes] = useState(3);
   const [selectedContactIds, setSelectedContactIds] = useState<string[]>([]);
+  const [locationSharingEnabled, setLocationSharingEnabled] = useState(false);
   const [startImmediately, setStartImmediately] = useState(true);
   const [formError, setFormError] = useState<string | null>(null);
   const [submitIdemKey, setSubmitIdemKey] = useState(generateIdempotencyKey);
@@ -73,7 +74,7 @@ export function JourneysPage() {
           checkin_interval_seconds: intervalMinutes * 60,
           grace_period_seconds: graceMinutes * 60,
           contact_ids: selectedContactIds,
-          location_sharing_enabled: false,
+          location_sharing_enabled: locationSharingEnabled,
           start_immediately: startImmediately,
         },
         submitIdemKey,
@@ -84,6 +85,7 @@ export function JourneysPage() {
       setDestinationLabel("");
       setArrivalLocal(defaultArrivalLocalInput());
       setSelectedContactIds([]);
+      setLocationSharingEnabled(false);
       setFormError(null);
       setSubmitIdemKey(generateIdempotencyKey());
       invalidateAll();
@@ -386,6 +388,32 @@ export function JourneysPage() {
               />
               <span>Start journey immediately</span>
             </label>
+
+            <div
+              style={{
+                padding: "0.75rem",
+                borderRadius: "var(--ns-radius-sm)",
+                border: "1px solid var(--ns-border)",
+                backgroundColor: "var(--ns-bg-primary)",
+              }}
+            >
+              <label style={{ display: "inline-flex", gap: "0.45rem", alignItems: "center" }}>
+                <input
+                  type="checkbox"
+                  checked={locationSharingEnabled}
+                  onChange={(e) => {
+                    setLocationSharingEnabled(e.target.checked);
+                    setSubmitIdemKey(generateIdempotencyKey());
+                  }}
+                />
+                <span>Allow optional live location sharing for temporary tracking links</span>
+              </label>
+              <p className="ns-muted" style={{ margin: "0.4rem 0 0", fontSize: "0.85rem" }}>
+                Coordinates are opt-in, retained up to 24 hours, requested only when you share
+                while this tab is open (mobile browsers may pause GPS when locked), and can be
+                revoked anytime.
+              </p>
+            </div>
 
             {formError && (
               <p className="ns-error-text" role="alert">

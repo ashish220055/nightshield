@@ -35,6 +35,8 @@ class Settings(BaseSettings):
     journey_events_table_name: str = "nightshield-local-journey-events"
     checkins_table_name: str = "nightshield-local-checkins"
     outbox_table_name: str = "nightshield-local-notification-outbox"
+    share_links_table_name: str = "nightshield-local-share-links"
+    journey_locations_table_name: str = "nightshield-local-journey-locations"
     idempotency_table_name: str = "nightshield-local-idempotency"
     scheduler_provider: Literal["mock", "eventbridge"] = "mock"
     scheduler_group_name: str = "nightshield-local-schedules"
@@ -52,6 +54,9 @@ class Settings(BaseSettings):
     idempotency_ttl_seconds: int = Field(default=86400, ge=300, le=604800)
     max_escalation_level: int = Field(default=3, ge=1, le=5)
     max_notification_attempts: int = Field(default=3, ge=1, le=5)
+    location_min_interval_seconds: int = Field(default=15, ge=5, le=300)
+    location_retention_seconds: int = Field(default=86400, ge=300, le=604800)
+    location_stale_seconds: int = Field(default=180, ge=30, le=3600)
 
     local_server_host: str = "127.0.0.1"
     local_server_port: int = Field(default=8000, ge=1024, le=65535)

@@ -1,8 +1,10 @@
+import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 import { useAuth } from "../app/authContextDef";
 import { CheckInCountdown } from "../components/CheckInCountdown";
 import { JourneyStatusBadge } from "../components/JourneyStatusBadge";
+import { useJourneyLocation } from "../hooks/useJourneyLocation";
 import { ApiError } from "../services/apiClient";
 import {
   cancelJourney,
@@ -13,7 +15,10 @@ import {
   listJourneyNotifications,
   markSafeArrival,
   startJourney,
+  updateLocationConsent,
 } from "../services/journeyService";
+import { createShare, listShares, revokeShare } from "../services/shareService";
+import type { CreateShareResponse } from "../types/api";
 
 export function JourneyDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -46,6 +51,18 @@ export function JourneyDetailPage() {
     enabled: authMode === "mock" && Boolean(token && journeyId),
   });
 
+  const sharesQuery = useQuery({
+    queryKey: ["journey-shares", journeyId],
+    queryFn: () => listShares(token, journeyId),
+    enabled: Boolean(token && journeyId),
+  });
+
+  const [shareDurationSeconds, setShareDurationSeconds] = useState(3600);
+  const [shareIncludeLocation, setShareIncludeLocation] = useState(false);
+  const [shareIncludeDestination, setShareIncludeDestination] = useState(true);
+  const [latestCreatedShare, setLatestCreatedShare] = useState<CreateShareResponse | null>(null);
+  const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
+
   const actionMutation = useMutation({
     mutationFn: (action: "start" | "checkin" | "safe" | "cancel") => {
       if (action === "start") return startJourney(token, journeyId);
@@ -67,6 +84,7 @@ export function JourneyDetailPage() {
   const journey = journeyQuery.data;
   const events = eventsQuery.data?.items ?? [];
   const notifications = notificationsQuery.data?.items ?? [];
+  const shares = sharesQuery.data?.items ?? [];
   const mockMessages = (mockNotificationsQuery.data?.items ?? []).filter(
     (msg) => msg.journey_id === journeyId,
   );
@@ -74,6 +92,73 @@ export function JourneyDetailPage() {
     journey?.status === "ACTIVE" ||
     journey?.status === "OVERDUE" ||
     journey?.status === "ESCALATING";
+  const isActiveOrDraft = isNonTerminal || journey?.status === "DRAFT";
+
+  const consentMutation = useMutation({
+    mutationFn: (enabled: boolean) => updateLocationConsent(token, journeyId, enabled),
+    onSuccess: (updated) => {
+      if (!updated.location_sharing_enabled) {
+        setShareIncludeLocation(false);
+      }
+      void queryClient.invalidateQueries({ queryKey: ["journey", journeyId] });
+      void queryClient.invalidateQueries({ queryKey: ["journey-events", journeyId] });
+      void queryClient.invalidateQueries({ queryKey: ["journeys", session?.userId] });
+    },
+  });
+
+  const createShareMutation = useMutation({
+    mutationFn: () =>
+      createShare(token, journeyId, {
+        expires_in_seconds: shareDurationSeconds,
+        include_location: Boolean(journey?.location_sharing_enabled && shareIncludeLocation),
+        include_destination: shareIncludeDestination,
+      }),
+    onSuccess: (created) => {
+      setLatestCreatedShare(created);
+      setCopyFeedback(null);
+      void queryClient.invalidateQueries({ queryKey: ["journey-shares", journeyId] });
+      void queryClient.invalidateQueries({ queryKey: ["journey-events", journeyId] });
+    },
+  });
+
+  const revokeShareMutation = useMutation({
+    mutationFn: (shareId: string) => revokeShare(token, journeyId, shareId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["journey-shares", journeyId] });
+      void queryClient.invalidateQueries({ queryKey: ["journey-events", journeyId] });
+    },
+  });
+
+  const locationState = useJourneyLocation({
+    token,
+    journeyId,
+    consentEnabled: Boolean(journey?.location_sharing_enabled),
+    isActive: Boolean(isNonTerminal),
+    onUploaded: () => {
+      void queryClient.invalidateQueries({ queryKey: ["journey", journeyId] });
+    },
+  });
+
+  const handleCreateShare = (event: FormEvent) => {
+    event.preventDefault();
+    createShareMutation.mutate();
+  };
+
+  const handleCopyShareUrl = async () => {
+    if (!latestCreatedShare) return;
+    const shareUrl = `${window.location.origin}${latestCreatedShare.share_path}`;
+    if (navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(shareUrl);
+        setCopyFeedback("Copied tracking URL to clipboard.");
+        return;
+      } catch {
+        setCopyFeedback("Copy unavailable; copy the URL manually below.");
+        return;
+      }
+    }
+    setCopyFeedback("Copy unavailable; copy the URL manually below.");
+  };
 
   return (
     <div className="ns-grid" style={{ gap: "1.25rem" }}>
@@ -180,6 +265,248 @@ export function JourneyDetailPage() {
                 ? actionMutation.error.message
                 : "Action failed."}
             </p>
+          )}
+        </section>
+      )}
+
+      {journey && (
+        <section className="ns-card" aria-labelledby="location-consent-heading">
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: "1rem",
+              flexWrap: "wrap",
+            }}
+          >
+            <div>
+              <h2
+                id="location-consent-heading"
+                style={{ marginTop: 0, marginBottom: "0.25rem", fontSize: "1.125rem" }}
+              >
+                Location Sharing &amp; Privacy
+              </h2>
+              <p className="ns-muted" style={{ margin: 0, fontSize: "0.9rem" }}>
+                Consent:{" "}
+                <strong>{journey.location_sharing_enabled ? "Enabled (Opt-In)" : "Disabled"}</strong>{" "}
+                &middot; Points expire after 24 hours and are foreground-only.
+              </p>
+            </div>
+            {isActiveOrDraft && (
+              <button
+                type="button"
+                className="ns-button"
+                disabled={consentMutation.isPending}
+                onClick={() => consentMutation.mutate(!journey.location_sharing_enabled)}
+              >
+                {journey.location_sharing_enabled
+                  ? "Disable Location Sharing"
+                  : "Enable Location Sharing"}
+              </button>
+            )}
+          </div>
+
+          {consentMutation.isError && (
+            <p className="ns-error-text" role="alert" style={{ marginTop: "0.6rem" }}>
+              {consentMutation.error instanceof ApiError
+                ? consentMutation.error.message
+                : "Failed to update location consent."}
+            </p>
+          )}
+
+          {isNonTerminal && journey.location_sharing_enabled && (
+            <div style={{ marginTop: "0.9rem", display: "grid", gap: "0.6rem" }}>
+              <div style={{ display: "flex", gap: "0.6rem", flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  className="ns-button ns-button-primary"
+                  disabled={locationState.status === "requesting"}
+                  onClick={() => void locationState.shareCurrentLocation()}
+                >
+                  {locationState.status === "requesting"
+                    ? "Locating..."
+                    : "Share Current Location"}
+                </button>
+                <button
+                  type="button"
+                  className="ns-button"
+                  onClick={locationState.toggleAutoSharing}
+                >
+                  {locationState.autoSharing ? "Stop Auto-Share" : "Start Auto-Share (20s)"}
+                </button>
+              </div>
+
+              {locationState.lastReading && (
+                <p className="ns-muted" style={{ margin: 0, fontSize: "0.85rem" }}>
+                  Last shared: {locationState.lastReading.latitude.toFixed(5)},{" "}
+                  {locationState.lastReading.longitude.toFixed(5)} (&plusmn;
+                  {Math.round(locationState.lastReading.accuracyMeters)}m) &middot;{" "}
+                  {locationState.isStale ? "Stale (>3m)" : "Fresh"}
+                </p>
+              )}
+
+              {locationState.errorMessage && (
+                <p className="ns-error-text" role="alert" style={{ margin: 0 }}>
+                  {locationState.errorMessage}
+                </p>
+              )}
+            </div>
+          )}
+        </section>
+      )}
+
+      {journey && (
+        <section className="ns-card" aria-labelledby="temporary-shares-heading">
+          <h2 id="temporary-shares-heading" style={{ marginTop: 0, fontSize: "1.125rem" }}>
+            Temporary Tracking Share Links ({shares.length})
+          </h2>
+          <p className="ns-muted" style={{ marginTop: 0, fontSize: "0.9rem" }}>
+            Links use 256-bit tokens hashed before storage and show only status, timing, and
+            explicitly permitted destination/location fields.
+          </p>
+
+          {isActiveOrDraft && (
+            <form
+              onSubmit={handleCreateShare}
+              style={{
+                display: "flex",
+                gap: "0.75rem",
+                flexWrap: "wrap",
+                alignItems: "center",
+                marginBottom: "1rem",
+              }}
+            >
+              <label style={{ display: "inline-flex", gap: "0.4rem", alignItems: "center" }}>
+                <span>Expires in</span>
+                <select
+                  className="ns-input"
+                  style={{ width: "auto" }}
+                  value={shareDurationSeconds}
+                  onChange={(e) => setShareDurationSeconds(Number(e.target.value))}
+                >
+                  <option value={1800}>30 minutes</option>
+                  <option value={3600}>1 hour</option>
+                  <option value={14400}>4 hours</option>
+                  <option value={86400}>24 hours</option>
+                </select>
+              </label>
+
+              <label style={{ display: "inline-flex", gap: "0.35rem", alignItems: "center" }}>
+                <input
+                  type="checkbox"
+                  checked={shareIncludeDestination}
+                  onChange={(e) => setShareIncludeDestination(e.target.checked)}
+                />
+                <span>Include destination</span>
+              </label>
+
+              <label style={{ display: "inline-flex", gap: "0.35rem", alignItems: "center" }}>
+                <input
+                  type="checkbox"
+                  disabled={!journey.location_sharing_enabled}
+                  checked={journey.location_sharing_enabled && shareIncludeLocation}
+                  onChange={(e) => setShareIncludeLocation(e.target.checked)}
+                />
+                <span>Include live location</span>
+              </label>
+
+              <button
+                type="submit"
+                className="ns-button ns-button-primary"
+                disabled={createShareMutation.isPending}
+              >
+                {createShareMutation.isPending ? "Creating..." : "Create Share Link"}
+              </button>
+            </form>
+          )}
+
+          {createShareMutation.isError && (
+            <p className="ns-error-text" role="alert">
+              {createShareMutation.error instanceof ApiError
+                ? createShareMutation.error.message
+                : "Failed to create share link."}
+            </p>
+          )}
+
+          {latestCreatedShare && (
+            <div
+              style={{
+                padding: "0.75rem 1rem",
+                marginBottom: "1rem",
+                borderRadius: "var(--ns-radius-sm)",
+                border: "1px solid var(--ns-border)",
+                backgroundColor: "var(--ns-bg-primary)",
+              }}
+            >
+              <strong>One-Time Tracking Link Created</strong>
+              <p style={{ margin: "0.35rem 0", fontFamily: "monospace", wordBreak: "break-all" }}>
+                {`${window.location.origin}${latestCreatedShare.share_path}`}
+              </p>
+              <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  className="ns-button"
+                  onClick={() => void handleCopyShareUrl()}
+                >
+                  Copy Link
+                </button>
+                <Link to={latestCreatedShare.share_path} className="ns-button">
+                  Open Public View
+                </Link>
+              </div>
+              {copyFeedback && (
+                <p className="ns-muted" style={{ marginBottom: 0, fontSize: "0.85rem" }}>
+                  {copyFeedback}
+                </p>
+              )}
+            </div>
+          )}
+
+          {shares.length === 0 ? (
+            <p className="ns-muted" style={{ marginBottom: 0 }}>
+              No share links created for this journey.
+            </p>
+          ) : (
+            <ul className="ns-list">
+              {shares.map((item) => (
+                <li
+                  key={item.share_id}
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: "0.75rem",
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <div>
+                    <span className={`ns-badge ${item.revoked ? "ns-badge-danger" : "ns-badge-ok"}`}>
+                      {item.revoked ? "REVOKED" : "ACTIVE"}
+                    </span>{" "}
+                    <span style={{ fontSize: "0.9rem" }}>
+                      {item.permissions.include_location ? "Location + Status" : "Status Only"} &middot;
+                      Expires {item.expires_at}
+                    </span>
+                    {item.last_accessed_at && (
+                      <div className="ns-muted" style={{ fontSize: "0.8rem" }}>
+                        Last viewed: {item.last_accessed_at}
+                      </div>
+                    )}
+                  </div>
+                  {!item.revoked && (
+                    <button
+                      type="button"
+                      className="ns-button"
+                      disabled={revokeShareMutation.isPending}
+                      onClick={() => revokeShareMutation.mutate(item.share_id)}
+                    >
+                      Revoke
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
           )}
         </section>
       )}

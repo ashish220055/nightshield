@@ -115,6 +115,12 @@ describe("JourneyDetailPage", () => {
           }),
           { status: 200, headers: { "Content-Type": "application/json" } },
         ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ items: [] }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
       );
 
     const adapter = makeStubAdapter({

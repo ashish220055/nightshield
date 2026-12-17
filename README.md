@@ -8,11 +8,11 @@ Travellers create journeys with check-in intervals, grace periods, and verified 
 
 ---
 
-## Current Status: Milestone 6 (Notification Reliability & Escalation)
+## Current Status: Milestone 7 (Temporary Location Sharing)
 
 - **Target AWS Region:** `ap-south-1` (Mumbai)
 - **Frontend Stack:** React, TypeScript, Vite, React Router, TanStack Query, Cognito / Mock Auth, Responsive PWA
-- **Backend Stack:** Python 3.12, AWS Lambda, API Gateway HTTP API (Cognito JWT Authorizer), Amazon Cognito, DynamoDB (`Users`, `TrustedContacts`, `Journeys`, `CheckIns`, `JourneyEvents`, `NotificationOutbox`, `IdempotencyRecords`), EventBridge Scheduler, SQS + DLQ, SNS (mocked by default), CloudWatch
+- **Backend Stack:** Python 3.12, AWS Lambda, API Gateway HTTP API (Cognito JWT Authorizer), Amazon Cognito, DynamoDB (`Users`, `TrustedContacts`, `Journeys`, `CheckIns`, `JourneyEvents`, `NotificationOutbox`, `ShareLinks`, `JourneyLocations`, `IdempotencyRecords`), EventBridge Scheduler, SQS + DLQ, SNS (mocked by default), CloudWatch
 - **IaC & CI/CD:** AWS SAM (`infra/template.yaml`), GitHub Actions
 
 ---

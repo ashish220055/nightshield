@@ -17,6 +17,7 @@ from src.handlers.contacts import contacts_handler
 from src.handlers.health import live_handler, ready_handler
 from src.handlers.journeys import journeys_handler
 from src.handlers.me import get_me_handler
+from src.handlers.public_shares import public_share_handler
 from src.integrations.mocks import (
     MockContactVerificationAdapter,
     MockNotificationProvider,
@@ -28,14 +29,18 @@ from src.repositories.memory_checkin_repository import InMemoryCheckInRepository
 from src.repositories.memory_contact_repository import InMemoryContactRepository
 from src.repositories.memory_idempotency_repository import InMemoryIdempotencyRepository
 from src.repositories.memory_journey_repository import InMemoryJourneyRepository
+from src.repositories.memory_location_repository import InMemoryLocationRepository
 from src.repositories.memory_outbox_repository import InMemoryNotificationOutboxRepository
+from src.repositories.memory_share_repository import InMemoryShareRepository
 from src.repositories.memory_user_repository import InMemoryUserRepository
 from src.services.checkin_service import CheckInService
 from src.services.contact_service import ContactService
 from src.services.escalation_service import EscalationService
 from src.services.idempotency_service import IdempotencyService
 from src.services.journey_service import JourneyService
+from src.services.location_service import LocationService
 from src.services.notification_service import NotificationService
+from src.services.share_service import ShareService
 from src.services.user_service import UserService
 from src.shared.auth import extract_authenticated_user
 from src.shared.clock import FrozenClock, SystemClock
@@ -52,6 +57,8 @@ _LOCAL_CONTACT_REPOSITORY = InMemoryContactRepository()
 _LOCAL_JOURNEY_REPOSITORY = InMemoryJourneyRepository(user_repository=_LOCAL_USER_REPOSITORY)
 _LOCAL_CHECKIN_REPOSITORY = InMemoryCheckInRepository(journey_repository=_LOCAL_JOURNEY_REPOSITORY)
 _LOCAL_OUTBOX_REPOSITORY = InMemoryNotificationOutboxRepository()
+_LOCAL_LOCATION_REPOSITORY = InMemoryLocationRepository(clock=_LOCAL_CLOCK)
+_LOCAL_SHARE_REPOSITORY = InMemoryShareRepository()
 _LOCAL_IDEMPOTENCY_REPOSITORY = InMemoryIdempotencyRepository(clock=_LOCAL_CLOCK)
 _LOCAL_VERIFICATION_ADAPTER = MockContactVerificationAdapter()
 _LOCAL_SCHEDULER_ADAPTER = MockSchedulerAdapter()
@@ -94,12 +101,25 @@ _LOCAL_IDEMPOTENCY_SERVICE = IdempotencyService(
     repository=_LOCAL_IDEMPOTENCY_REPOSITORY,
     clock=_LOCAL_CLOCK,
 )
+_LOCAL_LOCATION_SERVICE = LocationService(
+    journey_repository=_LOCAL_JOURNEY_REPOSITORY,
+    location_repository=_LOCAL_LOCATION_REPOSITORY,
+    clock=_LOCAL_CLOCK,
+)
+_LOCAL_SHARE_SERVICE = ShareService(
+    share_repository=_LOCAL_SHARE_REPOSITORY,
+    journey_repository=_LOCAL_JOURNEY_REPOSITORY,
+    location_repository=_LOCAL_LOCATION_REPOSITORY,
+    clock=_LOCAL_CLOCK,
+)
 
 _CONTACT_VERIFY_PATTERN = re.compile(r"^/api/v1/contacts/([^/]+)/verify$")
 _CONTACT_ITEM_PATTERN = re.compile(r"^/api/v1/contacts/([^/]+)$")
 _JOURNEY_SUB_PATTERN = re.compile(
-    r"^/api/v1/journeys/([^/]+)/(events|notifications|start|check-ins|safe-arrival|cancel)$"
+    r"^/api/v1/journeys/([^/]+)/(events|notifications|shares|location|location-consent|start|check-ins|safe-arrival|cancel)$"
 )
+_JOURNEY_SHARE_ITEM_PATTERN = re.compile(r"^/api/v1/journeys/([^/]+)/shares/([^/]+)$")
+_PUBLIC_SHARE_PATTERN = re.compile(r"^/api/v1/public/shares/([^/]+)$")
 _JOURNEY_ITEM_PATTERN = re.compile(r"^/api/v1/journeys/([^/]+)$")
 
 
@@ -136,10 +156,21 @@ def _local_journeys_handler(event: dict[str, Any], context: Any) -> dict[str, An
         checkin_service=_LOCAL_CHECKIN_SERVICE,
         idempotency_service=_LOCAL_IDEMPOTENCY_SERVICE,
         notification_service=_LOCAL_NOTIFICATION_SERVICE,
+        location_service=_LOCAL_LOCATION_SERVICE,
+        share_service=_LOCAL_SHARE_SERVICE,
         settings=_local_settings(),
     )
     _drain_local_outbox()
     return response
+
+
+def _local_public_share_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
+    return public_share_handler(
+        event,
+        context,
+        share_service=_LOCAL_SHARE_SERVICE,
+        settings=_local_settings(),
+    )
 
 
 def _drain_local_outbox() -> None:
@@ -301,14 +332,32 @@ def _resolve_route(method: str, path: str) -> tuple[HandlerFn | None, dict[str, 
             return _local_journeys_handler, {"id": journey_action_match.group(1)}
 
     if method == "GET":
+        public_match = _PUBLIC_SHARE_PATTERN.match(path)
+        if public_match:
+            return _local_public_share_handler, {"token": public_match.group(1)}
         journey_events_match = _JOURNEY_SUB_PATTERN.match(path)
-        if journey_events_match and journey_events_match.group(2) in ("events", "notifications"):
+        if journey_events_match and journey_events_match.group(2) in (
+            "events",
+            "notifications",
+            "shares",
+        ):
             return _local_journeys_handler, {"id": journey_events_match.group(1)}
         journey_item_match = _JOURNEY_ITEM_PATTERN.match(path)
         if journey_item_match:
             return _local_journeys_handler, {"id": journey_item_match.group(1)}
 
+    if method == "PATCH":
+        consent_match = _JOURNEY_SUB_PATTERN.match(path)
+        if consent_match and consent_match.group(2) == "location-consent":
+            return _local_journeys_handler, {"id": consent_match.group(1)}
+
     if method == "DELETE":
+        share_item_match = _JOURNEY_SHARE_ITEM_PATTERN.match(path)
+        if share_item_match:
+            return _local_journeys_handler, {
+                "id": share_item_match.group(1),
+                "shareId": share_item_match.group(2),
+            }
         item_match = _CONTACT_ITEM_PATTERN.match(path)
         if item_match:
             return _local_contacts_handler, {"id": item_match.group(1)}

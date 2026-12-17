@@ -6,6 +6,7 @@ import { JourneyDetailPage } from "../pages/JourneyDetailPage";
 import { JourneysPage } from "../pages/JourneysPage";
 import { LandingPage } from "../pages/LandingPage";
 import { NotFoundPage } from "../pages/NotFoundPage";
+import { PublicSharePage } from "../pages/PublicSharePage";
 import { SignInPage } from "../pages/SignInPage";
 import { SignUpPage } from "../pages/SignUpPage";
 import { ProtectedRoute } from "./ProtectedRoute";
@@ -72,6 +73,14 @@ export const router = createBrowserRouter([
         <ProtectedRoute>
           <JourneyDetailPage />
         </ProtectedRoute>
+      </Layout>
+    ),
+  },
+  {
+    path: "/share/:token",
+    element: (
+      <Layout>
+        <PublicSharePage />
       </Layout>
     ),
   },
