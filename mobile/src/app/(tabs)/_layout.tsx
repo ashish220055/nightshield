@@ -1,7 +1,24 @@
-import { Tabs } from "expo-router";
+import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import { Redirect, Tabs } from "expo-router";
+import { useAuth } from "../../context/AuthContext";
 import { colors } from "../../theme/tokens";
 
 export default function TabsLayout() {
+  const { session, isLoading } = useAuth();
+
+  if (isLoading) {
+    return (
+      <View style={styles.loadingScreen}>
+        <ActivityIndicator size="large" color={colors.accent} />
+        <Text style={styles.loadingText}>Restoring encrypted session...</Text>
+      </View>
+    );
+  }
+
+  if (!session) {
+    return <Redirect href="/sign-in" />;
+  }
+
   return (
     <Tabs
       screenOptions={{
@@ -22,3 +39,17 @@ export default function TabsLayout() {
     </Tabs>
   );
 }
+
+const styles = StyleSheet.create({
+  loadingScreen: {
+    flex: 1,
+    backgroundColor: colors.bgPrimary,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 12,
+  },
+  loadingText: {
+    color: colors.textSecondary,
+    fontSize: 14,
+  },
+});
