@@ -234,6 +234,8 @@ support) **before executing M10**:
 
 Acceptance: - Same AWS backend, Cognito User Pool, and API endpoints power Web & Android seamlessly. - Multi-device FCM tokens register, refresh, disable cleanly on `EndpointDisabled`/logout, and backend remains the sole deadline/escalation engine. - Background location & push notifications are only marked real-device-verified after testing on physical Android hardware.
 
+Status: All 6 sub-phases of **M9.5** are implemented and automated-verified; Expo Go flows were verified live on physical Android hardware (`A015`, Android 16 via wireless ADB). See `docs/android_setup.md` for EAS Dev Build APK + Firebase FCM + AWS SNS setup required for final physical push/background-GPS verification in M10.
+
 ### M10 --- Deployment, demo and final verification
 
 Deliver: - Production-like AWS deployment instructions. - GitHub Actions

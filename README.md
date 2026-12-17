@@ -8,7 +8,7 @@ Travellers create journeys with check-in intervals, grace periods, and verified 
 
 ---
 
-## Current Status: Milestone 9.5 — Sub-Phase 5 (Android Location Tracking & Temporary Sharing)
+## Current Status: Milestone 9.5 Complete — Sub-Phase 6 (UI Polish, Android Setup Guide & Device Verification)
 
 - **Target AWS Region:** `ap-south-1` (Mumbai)
 - **Web Frontend Stack (`frontend/`):** React, TypeScript, Vite, React Router, TanStack Query, Cognito / Mock Auth, Responsive PWA
@@ -65,7 +65,10 @@ npm run build
 
 With both servers running, open `http://localhost:5173` — Vite proxies `/api/*` requests to `http://127.0.0.1:8000`. In local mock auth mode, you can sign up, enter `123456` to confirm email, sign in, and view `/account` (`GET /api/v1/me`).
 
-### 3. AWS SAM Deployment (Optional — When Ready for Live `ap-south-1` Dev Stack)
+### 3. Android Mobile App (`mobile/`)
+See [docs/android_setup.md](docs/android_setup.md) for local Expo Go wireless/USB ADB setup, Firebase FCM `google-services.json`, AWS SNS Platform Application (`SnsFcmPlatformApplicationArn`), and EAS APK build commands.
+
+### 4. AWS SAM Deployment (Optional — When Ready for Live `ap-south-1` Dev Stack)
 Before deploying, configure an AWS Budget alert (e.g. \$5 USD) in the AWS Billing Console and install AWS CLI v2 + AWS SAM CLI:
 ```powershell
 cd infra
@@ -92,4 +95,5 @@ sam delete --stack-name nightshield-dev --region ap-south-1
 | [docs/aws_assumptions_and_costs.md](docs/aws_assumptions_and_costs.md) | `ap-south-1` assumptions, cost guardrails, and service-quota checklist |
 | [docs/implementation.md](docs/implementation.md) | Milestone-by-milestone delivery roadmap (M0–M10) |
 | [docs/antigravity_instruction.md](docs/antigravity_instruction.md) | Engineering protocol, reliability, safety, and Git rules |
+| [docs/android_setup.md](docs/android_setup.md) | Android Expo Go ADB workflow, Firebase FCM + AWS SNS push config, EAS APK build & verification checklist |
 | [docs/adr/](docs/adr/) | Architecture Decision Records |
