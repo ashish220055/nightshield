@@ -22,6 +22,7 @@ export function Layout({ children }: LayoutProps) {
             <Link to="/">Overview</Link>
             {session ? (
               <>
+                <Link to="/journeys">Journeys</Link>
                 <Link to="/contacts">Contacts</Link>
                 <Link to="/account">Account</Link>
               </>

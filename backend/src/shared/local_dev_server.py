@@ -8,16 +8,21 @@ import re
 from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 from uuid import uuid4
 
 from src.handlers.contacts import contacts_handler
 from src.handlers.health import live_handler, ready_handler
+from src.handlers.journeys import journeys_handler
 from src.handlers.me import get_me_handler
 from src.integrations.mocks import MockContactVerificationAdapter
 from src.repositories.memory_contact_repository import InMemoryContactRepository
+from src.repositories.memory_idempotency_repository import InMemoryIdempotencyRepository
+from src.repositories.memory_journey_repository import InMemoryJourneyRepository
 from src.repositories.memory_user_repository import InMemoryUserRepository
 from src.services.contact_service import ContactService
+from src.services.idempotency_service import IdempotencyService
+from src.services.journey_service import JourneyService
 from src.services.user_service import UserService
 from src.shared.clock import SystemClock
 from src.shared.config import Settings, get_settings
@@ -29,6 +34,8 @@ HandlerFn = Callable[[dict[str, Any], Any], dict[str, Any]]
 _LOCAL_CLOCK = SystemClock()
 _LOCAL_USER_REPOSITORY = InMemoryUserRepository()
 _LOCAL_CONTACT_REPOSITORY = InMemoryContactRepository()
+_LOCAL_JOURNEY_REPOSITORY = InMemoryJourneyRepository(user_repository=_LOCAL_USER_REPOSITORY)
+_LOCAL_IDEMPOTENCY_REPOSITORY = InMemoryIdempotencyRepository(clock=_LOCAL_CLOCK)
 _LOCAL_VERIFICATION_ADAPTER = MockContactVerificationAdapter()
 _LOCAL_USER_SERVICE = UserService(repository=_LOCAL_USER_REPOSITORY, clock=_LOCAL_CLOCK)
 _LOCAL_CONTACT_SERVICE = ContactService(
@@ -37,9 +44,21 @@ _LOCAL_CONTACT_SERVICE = ContactService(
     verification_adapter=_LOCAL_VERIFICATION_ADAPTER,
     clock=_LOCAL_CLOCK,
 )
+_LOCAL_JOURNEY_SERVICE = JourneyService(
+    journey_repository=_LOCAL_JOURNEY_REPOSITORY,
+    user_repository=_LOCAL_USER_REPOSITORY,
+    contact_repository=_LOCAL_CONTACT_REPOSITORY,
+    clock=_LOCAL_CLOCK,
+)
+_LOCAL_IDEMPOTENCY_SERVICE = IdempotencyService(
+    repository=_LOCAL_IDEMPOTENCY_REPOSITORY,
+    clock=_LOCAL_CLOCK,
+)
 
 _CONTACT_VERIFY_PATTERN = re.compile(r"^/api/v1/contacts/([^/]+)/verify$")
 _CONTACT_ITEM_PATTERN = re.compile(r"^/api/v1/contacts/([^/]+)$")
+_JOURNEY_SUB_PATTERN = re.compile(r"^/api/v1/journeys/([^/]+)/(events|start|safe-arrival|cancel)$")
+_JOURNEY_ITEM_PATTERN = re.compile(r"^/api/v1/journeys/([^/]+)$")
 
 
 def _local_settings() -> Settings:
@@ -63,6 +82,16 @@ def _local_contacts_handler(event: dict[str, Any], context: Any) -> dict[str, An
         event,
         context,
         service=_LOCAL_CONTACT_SERVICE,
+        settings=_local_settings(),
+    )
+
+
+def _local_journeys_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
+    return journeys_handler(
+        event,
+        context,
+        journey_service=_LOCAL_JOURNEY_SERVICE,
+        idempotency_service=_LOCAL_IDEMPOTENCY_SERVICE,
         settings=_local_settings(),
     )
 
@@ -94,6 +123,8 @@ def _resolve_route(method: str, path: str) -> tuple[HandlerFn | None, dict[str, 
         ("PATCH", "/api/v1/me"): _local_me_handler,
         ("GET", "/api/v1/contacts"): _local_contacts_handler,
         ("POST", "/api/v1/contacts"): _local_contacts_handler,
+        ("GET", "/api/v1/journeys"): _local_journeys_handler,
+        ("POST", "/api/v1/journeys"): _local_journeys_handler,
         ("GET", "/api/v1/dev/mock-verifications"): _local_mock_verifications_handler,
     }
     if (method, path) in static_routes:
@@ -103,6 +134,17 @@ def _resolve_route(method: str, path: str) -> tuple[HandlerFn | None, dict[str, 
         verify_match = _CONTACT_VERIFY_PATTERN.match(path)
         if verify_match:
             return _local_contacts_handler, {"id": verify_match.group(1)}
+        journey_action_match = _JOURNEY_SUB_PATTERN.match(path)
+        if journey_action_match and journey_action_match.group(2) != "events":
+            return _local_journeys_handler, {"id": journey_action_match.group(1)}
+
+    if method == "GET":
+        journey_events_match = _JOURNEY_SUB_PATTERN.match(path)
+        if journey_events_match and journey_events_match.group(2) == "events":
+            return _local_journeys_handler, {"id": journey_events_match.group(1)}
+        journey_item_match = _JOURNEY_ITEM_PATTERN.match(path)
+        if journey_item_match:
+            return _local_journeys_handler, {"id": journey_item_match.group(1)}
 
     if method == "DELETE":
         item_match = _CONTACT_ITEM_PATTERN.match(path)
@@ -119,6 +161,7 @@ def build_apigw_v2_event(
     headers: dict[str, str] | None = None,
     body: str | None = None,
     path_parameters: dict[str, str] | None = None,
+    query_parameters: dict[str, str] | None = None,
     request_id: str | None = None,
 ) -> dict[str, Any]:
     """Translate a local HTTP request into an API Gateway HTTP API v2 event."""
@@ -128,6 +171,7 @@ def build_apigw_v2_event(
         "rawPath": path,
         "headers": headers or {},
         "pathParameters": path_parameters or {},
+        "queryStringParameters": query_parameters or {},
         "requestContext": {
             "requestId": request_id or f"local-{uuid4()}",
             "http": {"method": method, "path": path},
@@ -183,6 +227,7 @@ class LocalApiHandler(BaseHTTPRequestHandler):
 
     def _dispatch(self, method: str) -> None:
         parsed = urlparse(self.path)
+        query_params = {k: v[-1] for k, v in parse_qs(parsed.query).items() if v}
         handler, path_params = _resolve_route(method, parsed.path)
         request_id = f"local-{uuid4()}"
 
@@ -207,6 +252,7 @@ class LocalApiHandler(BaseHTTPRequestHandler):
             headers={k.lower(): v for k, v in self.headers.items()},
             body=self._read_body(),
             path_parameters=path_params,
+            query_parameters=query_params,
             request_id=request_id,
         )
         result = handler(event, None)

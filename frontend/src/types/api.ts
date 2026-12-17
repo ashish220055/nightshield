@@ -87,3 +87,64 @@ export interface MockVerificationChallenge {
   destination_masked: string;
   code: string;
 }
+
+export type JourneyStatus =
+  | "DRAFT"
+  | "ACTIVE"
+  | "OVERDUE"
+  | "ESCALATING"
+  | "SAFE"
+  | "CANCELLED"
+  | "EXPIRED";
+
+export interface Journey {
+  journey_id: string;
+  user_id: string;
+  status: JourneyStatus;
+  origin_label: string | null;
+  destination_label: string;
+  started_at: string | null;
+  expected_arrival_at: string;
+  checkin_interval_seconds: number;
+  grace_period_seconds: number;
+  next_checkin_due_at: string | null;
+  current_checkin_id: string | null;
+  escalation_level: number;
+  contact_ids: string[];
+  location_sharing_enabled: boolean;
+  share_expires_at: string | null;
+  version: number;
+  created_at: string;
+  updated_at: string;
+  completed_at: string | null;
+  cancelled_at: string | null;
+}
+
+export interface JourneyListResponse {
+  items: Journey[];
+  next_token: string | null;
+}
+
+export interface CreateJourneyRequest {
+  origin_label?: string | null;
+  destination_label: string;
+  expected_arrival_at: string;
+  checkin_interval_seconds: number;
+  grace_period_seconds: number;
+  contact_ids: string[];
+  location_sharing_enabled: boolean;
+  start_immediately: boolean;
+}
+
+export interface JourneyEvent {
+  event_id: string;
+  event_type: string;
+  actor_type: string;
+  summary: string;
+  metadata: Record<string, unknown>;
+  occurred_at: string;
+}
+
+export interface JourneyEventListResponse {
+  items: JourneyEvent[];
+}

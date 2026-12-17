@@ -57,6 +57,9 @@ Globals:
         ALLOW_LOCAL_AUTH_BYPASS: "false"
         USERS_TABLE_NAME: !Ref UsersTable
         TRUSTED_CONTACTS_TABLE_NAME: !Ref TrustedContactsTable
+        JOURNEYS_TABLE_NAME: !Ref JourneysTable
+        JOURNEY_EVENTS_TABLE_NAME: !Ref JourneyEventsTable
+        IDEMPOTENCY_TABLE_NAME: !Ref IdempotencyRecordsTable
         COGNITO_USER_POOL_ID: !Ref UserPool
         COGNITO_CLIENT_ID: !Ref UserPoolClient
 
@@ -77,6 +80,72 @@ Resources:
       PointInTimeRecoverySpecification:
         PointInTimeRecoveryEnabled: !If [UsePitr, true, false]
 
+  JourneysTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "nightshield-${Environment}-journeys"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: journey_id
+          AttributeType: S
+        - AttributeName: user_id
+          AttributeType: S
+        - AttributeName: created_at
+          AttributeType: S
+      KeySchema:
+        - AttributeName: journey_id
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: UserJourneysIndex
+          KeySchema:
+            - AttributeName: user_id
+              KeyType: HASH
+            - AttributeName: created_at
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+      SSESpecification:
+        SSEEnabled: true
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: !If [UsePitr, true, false]
+
+  JourneyEventsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "nightshield-${Environment}-journey-events"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: journey_id
+          AttributeType: S
+        - AttributeName: occurred_at_event_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: journey_id
+          KeyType: HASH
+        - AttributeName: occurred_at_event_id
+          KeyType: RANGE
+      SSESpecification:
+        SSEEnabled: true
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: !If [UsePitr, true, false]
+
+  IdempotencyRecordsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "nightshield-${Environment}-idempotency"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: idempotency_key
+          AttributeType: S
+      KeySchema:
+        - AttributeName: idempotency_key
+          KeyType: HASH
+      TimeToLiveSpecification:
+        AttributeName: expires_at_epoch
+        Enabled: true
+      SSESpecification:
+        SSEEnabled: true
+
   TrustedContactsTable:
     Type: AWS::DynamoDB::Table
     Properties:
@@ -96,6 +165,72 @@ Resources:
         SSEEnabled: true
       PointInTimeRecoverySpecification:
         PointInTimeRecoveryEnabled: !If [UsePitr, true, false]
+
+  JourneysTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "nightshield-${Environment}-journeys"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: journey_id
+          AttributeType: S
+        - AttributeName: user_id
+          AttributeType: S
+        - AttributeName: created_at
+          AttributeType: S
+      KeySchema:
+        - AttributeName: journey_id
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: UserJourneysIndex
+          KeySchema:
+            - AttributeName: user_id
+              KeyType: HASH
+            - AttributeName: created_at
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+      SSESpecification:
+        SSEEnabled: true
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: !If [UsePitr, true, false]
+
+  JourneyEventsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "nightshield-${Environment}-journey-events"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: journey_id
+          AttributeType: S
+        - AttributeName: occurred_at_event_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: journey_id
+          KeyType: HASH
+        - AttributeName: occurred_at_event_id
+          KeyType: RANGE
+      SSESpecification:
+        SSEEnabled: true
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: !If [UsePitr, true, false]
+
+  IdempotencyRecordsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "nightshield-${Environment}-idempotency"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: idempotency_key
+          AttributeType: S
+      KeySchema:
+        - AttributeName: idempotency_key
+          KeyType: HASH
+      TimeToLiveSpecification:
+        AttributeName: expires_at_epoch
+        Enabled: true
+      SSESpecification:
+        SSEEnabled: true
 
   UserPool:
     Type: AWS::Cognito::UserPool
@@ -186,6 +321,12 @@ Resources:
     Type: AWS::Logs::LogGroup
     Properties:
       LogGroupName: !Sub "/aws/lambda/nightshield-${Environment}-contacts"
+      RetentionInDays: !Ref LogRetentionDays
+
+  JourneysLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/nightshield-${Environment}-journeys"
       RetentionInDays: !Ref LogRetentionDays
 
   HealthLiveFunction:
@@ -312,6 +453,103 @@ Resources:
             Auth:
               Authorizer: CognitoJwtAuthorizer
 
+  JourneysFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: JourneysLogGroup
+    Properties:
+      FunctionName: !Sub "nightshield-${Environment}-journeys"
+      CodeUri: ../backend
+      Handler: src.handlers.journeys.journeys_handler
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:UpdateItem
+              Resource: !GetAtt JourneysTable.Arn
+            - Effect: Allow
+              Action:
+                - dynamodb:Query
+              Resource: !Sub "${JourneysTable.Arn}/index/UserJourneysIndex"
+            - Effect: Allow
+              Action:
+                - dynamodb:Query
+                - dynamodb:PutItem
+              Resource: !GetAtt JourneyEventsTable.Arn
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+              Resource: !GetAtt IdempotencyRecordsTable.Arn
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:UpdateItem
+              Resource: !GetAtt UsersTable.Arn
+            - Effect: Allow
+              Action:
+                - dynamodb:Query
+                - dynamodb:GetItem
+              Resource: !GetAtt TrustedContactsTable.Arn
+      Events:
+        CreateJourney:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref NightShieldHttpApi
+            Path: /api/v1/journeys
+            Method: POST
+            Auth:
+              Authorizer: CognitoJwtAuthorizer
+        ListJourneys:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref NightShieldHttpApi
+            Path: /api/v1/journeys
+            Method: GET
+            Auth:
+              Authorizer: CognitoJwtAuthorizer
+        GetJourney:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref NightShieldHttpApi
+            Path: /api/v1/journeys/{id}
+            Method: GET
+            Auth:
+              Authorizer: CognitoJwtAuthorizer
+        GetJourneyEvents:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref NightShieldHttpApi
+            Path: /api/v1/journeys/{id}/events
+            Method: GET
+            Auth:
+              Authorizer: CognitoJwtAuthorizer
+        StartJourney:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref NightShieldHttpApi
+            Path: /api/v1/journeys/{id}/start
+            Method: POST
+            Auth:
+              Authorizer: CognitoJwtAuthorizer
+        SafeArrivalJourney:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref NightShieldHttpApi
+            Path: /api/v1/journeys/{id}/safe-arrival
+            Method: POST
+            Auth:
+              Authorizer: CognitoJwtAuthorizer
+        CancelJourney:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref NightShieldHttpApi
+            Path: /api/v1/journeys/{id}/cancel
+            Method: POST
+            Auth:
+              Authorizer: CognitoJwtAuthorizer
+
 Outputs:
   ApiBaseUrl:
     Description: Base URL for the NightShield HTTP API
@@ -328,6 +566,15 @@ Outputs:
   TrustedContactsTableName:
     Description: DynamoDB TrustedContacts table name
     Value: !Ref TrustedContactsTable
+  JourneysTableName:
+    Description: DynamoDB Journeys table name
+    Value: !Ref JourneysTable
+  JourneyEventsTableName:
+    Description: DynamoDB JourneyEvents table name
+    Value: !Ref JourneyEventsTable
+  IdempotencyRecordsTableName:
+    Description: DynamoDB IdempotencyRecords table name
+    Value: !Ref IdempotencyRecordsTable
   AwsRegion:
     Description: Deployment AWS region
     Value: !Ref AWS::Region

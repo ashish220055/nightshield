@@ -46,6 +46,7 @@ Terminal states: `SAFE`, `CANCELLED`, `EXPIRED` (no further transitions allowed;
 | From | Event / Action | To | Version Increment | Guard / Side Effects |
 | :--- | :--- | :--- | :--- | :--- |
 | `DRAFT` | `start` | `ACTIVE` | `+1` | User has no other active journey (`Users.active_journey_id` unset); creates first `PENDING` check-in + schedules reminder/deadline. |
+| `DRAFT` | `cancel` | `CANCELLED` | `+1` | Cancels an unstarted draft journey; does not modify `Users.active_journey_id`. |
 | `ACTIVE` | `checkin_confirmed` | `ACTIVE` | `+1` | Current check-in is `PENDING`; marks check-in `CONFIRMED`, creates next check-in + schedules. |
 | `ACTIVE` | `deadline_missed` | `OVERDUE` | `+1` | Expected version & `PENDING` check-in match; marks check-in `MISSED`; writes reminder outbox record to traveller / schedules escalation grace deadline. |
 | `ACTIVE` | `sos` | `ESCALATING` | `+1` | Requires explicit SOS confirmation flag; sets `escalation_level = 1`; writes immediate SOS outbox notifications to verified contacts + audit event. |

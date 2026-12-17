@@ -30,3 +30,7 @@ def test_sam_template_enforces_core_security_and_cost_settings() -> None:
     assert 'ALLOW_LOCAL_AUTH_BYPASS: "false"' in content
     assert "TrustedContactsTable:" in content
     assert "ContactsFunction:" in content
+    assert "JourneysTable:" in content
+    assert "JourneyEventsTable:" in content
+    assert "IdempotencyRecordsTable:" in content
+    assert "JourneysFunction:" in content

@@ -54,3 +54,27 @@ class InMemoryUserRepository:
         updated = existing.model_copy(update=updates)
         self._users[user_id] = updated
         return updated.model_copy(deep=True)
+
+    def set_active_journey(self, user_id: str, journey_id: str, *, updated_at: str) -> None:
+        existing = self._users.get(user_id)
+        if existing is None:
+            raise NotFoundError("User profile not found.")
+        if existing.active_journey_id is not None:
+            from src.shared.errors import ConflictError
+
+            raise ConflictError(
+                "An active journey is already in progress.",
+                code="ACTIVE_JOURNEY_EXISTS",
+            )
+        self._users[user_id] = existing.model_copy(
+            update={"active_journey_id": journey_id, "updated_at": updated_at}
+        )
+
+    def clear_active_journey(self, user_id: str, journey_id: str, *, updated_at: str) -> None:
+        existing = self._users.get(user_id)
+        if existing is None:
+            raise NotFoundError("User profile not found.")
+        if existing.active_journey_id == journey_id:
+            self._users[user_id] = existing.model_copy(
+                update={"active_journey_id": None, "updated_at": updated_at}
+            )
