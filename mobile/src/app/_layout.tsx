@@ -31,21 +31,39 @@ function onAppStateChange(status: AppStateStatus): void {
   }
 }
 
-function PushLifecycleBridge() {
+export function PushLifecycleBridge() {
   const { session } = useAuth();
   const token = session?.idToken ?? "";
 
   useEffect(() => {
     if (!token) return;
-    void requestAndRegisterPushDevice(token);
-    const unsubscribeRefresh = subscribePushTokenRefresh(token);
-    const tapSub = Notifications.addNotificationResponseReceivedListener(() => {
-      void queryClient.invalidateQueries({ queryKey: ["journeys"] });
-      router.replace("/(tabs)");
-    });
+    let active = true;
+    let unsubscribeRefresh: () => void = () => undefined;
+    let tapSub: { remove: () => void } | null = null;
+
+    void (async () => {
+      try {
+        await requestAndRegisterPushDevice(token);
+        if (!active) return;
+        unsubscribeRefresh = subscribePushTokenRefresh(token);
+      } catch {
+        // Never allow push setup issues (e.g. Expo Go runtime limits) to crash app launch.
+      }
+    })();
+
+    try {
+      tapSub = Notifications.addNotificationResponseReceivedListener(() => {
+        void queryClient.invalidateQueries({ queryKey: ["journeys"] });
+        router.replace("/(tabs)");
+      });
+    } catch {
+      tapSub = null;
+    }
+
     return () => {
+      active = false;
       unsubscribeRefresh();
-      tapSub.remove();
+      tapSub?.remove();
     };
   }, [token]);
 

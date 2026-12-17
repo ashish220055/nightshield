@@ -1,10 +1,16 @@
+import { isRunningInExpoGo } from "expo";
 import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
 import { AndroidImportance } from "expo-notifications";
 import { Platform } from "react-native";
 import type { Journey } from "../types/api";
 import { deregisterAndroidDevice, registerAndroidDevice } from "./deviceService";
-import { deleteSecureItem, getOrCreateDeviceId, setSecureItem } from "./secureStorage";
+import {
+  deleteSecureItem,
+  getOrCreateDeviceId,
+  getSecureItem,
+  setSecureItem,
+} from "./secureStorage";
 
 const REGISTERED_DEVICE_KEY = "nightshield.push.registered_id";
 const REMINDER_PREFIX = "checkin-reminder-";
@@ -15,28 +21,63 @@ export interface PushRegistrationOutcome {
   message: string;
 }
 
+/**
+ * Detect whether the app is executing inside Expo Go (where remote FCM APIs throw on SDK 53+ Android)
+ * rather than an EAS Android development or production build.
+ */
+export function isExpoGoRuntime(): boolean {
+  try {
+    if (typeof isRunningInExpoGo === "function" && isRunningInExpoGo()) {
+      return true;
+    }
+  } catch {
+    // Fall back to Constants metadata if native ExpoGo module check is unavailable.
+  }
+  const meta = Constants as { executionEnvironment?: string; appOwnership?: string };
+  return meta.executionEnvironment === "storeClient" || meta.appOwnership === "expo";
+}
+
 export function configureForegroundNotificationHandler(): void {
-  Notifications.setNotificationHandler({
-    handleNotification: async () => ({
-      shouldShowBanner: true,
-      shouldShowList: true,
-      shouldPlaySound: true,
-      shouldSetBadge: false,
-    }),
-  });
+  try {
+    Notifications.setNotificationHandler({
+      handleNotification: async () => ({
+        shouldShowBanner: true,
+        shouldShowList: true,
+        shouldPlaySound: true,
+        shouldSetBadge: false,
+      }),
+    });
+  } catch {
+    // Avoid blocking app startup if notification handler setup fails in restricted runtimes.
+  }
 }
 
 export async function ensureAndroidNotificationChannels(): Promise<void> {
   if (Platform.OS !== "android") return;
-  await Notifications.setNotificationChannelAsync("nightshield-alerts", {
-    name: "NightShield Alerts",
-    importance: AndroidImportance.HIGH,
-    vibrationPattern: [0, 250, 250, 250],
-  });
-  await Notifications.setNotificationChannelAsync("check-in-reminders", {
-    name: "Check-In Reminders",
-    importance: AndroidImportance.DEFAULT,
-  });
+  try {
+    await Notifications.setNotificationChannelAsync("nightshield-alerts", {
+      name: "NightShield Alerts",
+      importance: AndroidImportance.HIGH,
+      vibrationPattern: [0, 250, 250, 250],
+    });
+    await Notifications.setNotificationChannelAsync("check-in-reminders", {
+      name: "Check-In Reminders",
+      importance: AndroidImportance.DEFAULT,
+    });
+  } catch {
+    // Ignore channel setup errors so local/remote workflows do not crash.
+  }
+}
+
+async function ensureNotificationPermission(): Promise<boolean> {
+  await ensureAndroidNotificationChannels();
+  const existingPerm = await Notifications.getPermissionsAsync();
+  let finalStatus = existingPerm.status;
+  if (finalStatus !== "granted") {
+    const requested = await Notifications.requestPermissionsAsync();
+    finalStatus = requested.status;
+  }
+  return finalStatus === "granted";
 }
 
 export async function requestAndRegisterPushDevice(
@@ -50,19 +91,20 @@ export async function requestAndRegisterPushDevice(
   }
 
   try {
-    await ensureAndroidNotificationChannels();
-    const existingPerm = await Notifications.getPermissionsAsync();
-    let finalStatus = existingPerm.status;
-    if (finalStatus !== "granted") {
-      const requested = await Notifications.requestPermissionsAsync();
-      finalStatus = requested.status;
-    }
-
-    if (finalStatus !== "granted") {
+    const granted = await ensureNotificationPermission();
+    if (!granted) {
       return {
         status: "denied",
         message:
           "Notification permission denied. Check-in timers still run on the server, and contacts still receive escalations.",
+      };
+    }
+
+    if (isExpoGoRuntime()) {
+      return {
+        status: "unavailable",
+        message:
+          "Running in Expo Go: remote FCM registration skipped (requires an EAS Android development build). Local check-in reminders remain active.",
       };
     }
 
@@ -104,36 +146,43 @@ export async function requestAndRegisterPushDevice(
 }
 
 export function subscribePushTokenRefresh(authToken: string): () => void {
-  if (Platform.OS !== "android") {
+  // Remote push-token listeners throw in Expo Go on Android (SDK 53+); only enable in EAS/dev builds.
+  if (Platform.OS !== "android" || isExpoGoRuntime()) {
     return () => undefined;
   }
 
-  const subscription = Notifications.addPushTokenListener((nextToken) => {
-    const raw = typeof nextToken.data === "string" ? nextToken.data.trim() : "";
-    if (!raw || raw.length < 16) return;
+  try {
+    const subscription = Notifications.addPushTokenListener((nextToken) => {
+      const raw = typeof nextToken.data === "string" ? nextToken.data.trim() : "";
+      if (!raw || raw.length < 16) return;
 
-    void (async () => {
-      try {
-        const deviceId = await getOrCreateDeviceId();
-        await registerAndroidDevice(authToken, {
-          device_id: deviceId,
-          platform: "ANDROID",
-          fcm_token: raw,
-          app_version: Constants.expoConfig?.version ?? "0.1.0",
-        });
-      } catch {
-        // Silent retry occurs on next foreground resume or app startup.
-      }
-    })();
-  });
+      void (async () => {
+        try {
+          const deviceId = await getOrCreateDeviceId();
+          await registerAndroidDevice(authToken, {
+            device_id: deviceId,
+            platform: "ANDROID",
+            fcm_token: raw,
+            app_version: Constants.expoConfig?.version ?? "0.1.0",
+          });
+        } catch {
+          // Silent retry occurs on next foreground resume or app startup.
+        }
+      })();
+    });
 
-  return () => subscription.remove();
+    return () => subscription.remove();
+  } catch {
+    return () => undefined;
+  }
 }
 
 export async function deregisterPushOnSignOut(authToken: string): Promise<void> {
   try {
-    const deviceId = await getOrCreateDeviceId();
-    await deregisterAndroidDevice(authToken, deviceId);
+    const registeredId = await getSecureItem(REGISTERED_DEVICE_KEY);
+    if (registeredId) {
+      await deregisterAndroidDevice(authToken, registeredId);
+    }
   } catch {
     // Best-effort cleanup on sign-out; expired/invalid tokens are auto-disabled server-side.
   } finally {

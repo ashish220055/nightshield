@@ -12,7 +12,10 @@ import {
 } from "react-native";
 import { useAuth } from "../../context/AuthContext";
 import { ApiError } from "../../services/apiClient";
-import { requestAndRegisterPushDevice } from "../../services/pushNotifications";
+import {
+  isExpoGoRuntime,
+  requestAndRegisterPushDevice,
+} from "../../services/pushNotifications";
 import { fetchMe, updateMe } from "../../services/userService";
 import { colors, radii, spacing } from "../../theme/tokens";
 
@@ -160,6 +163,12 @@ export default function AccountScreen() {
           Registers this installation for remote check-in reminders, overdue notices, and
           escalation alerts across multiple devices per account.
         </Text>
+        {isExpoGoRuntime() && (
+          <Text style={styles.muted}>
+            Expo Go detected: remote FCM push requires an EAS Android development build. Local
+            check-in reminders remain supported.
+          </Text>
+        )}
         {pushStatus && <Text style={styles.accent}>{pushStatus}</Text>}
         <Pressable
           style={[styles.button, busy && styles.buttonDisabled]}

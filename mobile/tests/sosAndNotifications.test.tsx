@@ -2,11 +2,13 @@ import React from "react";
 import { Platform } from "react-native";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { PushLifecycleBridge } from "../src/app/_layout";
 import ActiveDashboardScreen from "../src/app/(tabs)/index";
 import { AuthProvider } from "../src/context/AuthContext";
 import type { AuthAdapter } from "../src/services/authService";
 import {
   deregisterPushOnSignOut,
+  isExpoGoRuntime,
   requestAndRegisterPushDevice,
   subscribePushTokenRefresh,
   syncLocalCheckInReminder,
@@ -21,7 +23,21 @@ const mockGetAllScheduled = jest.fn();
 const mockScheduleNotification = jest.fn();
 const mockCancelScheduled = jest.fn();
 const mockSetChannel = jest.fn();
+const mockAddResponseListener = jest.fn(() => ({ remove: jest.fn() }));
+let mockIsExpoGo = false;
 let mockTokenListener: ((tok: { data: unknown }) => void) | null = null;
+
+jest.mock("expo", () => ({
+  isRunningInExpoGo: () => mockIsExpoGo,
+}));
+
+jest.mock("@react-native-community/netinfo", () => ({
+  addEventListener: jest.fn(() => jest.fn()),
+}));
+
+jest.mock("expo-status-bar", () => ({
+  StatusBar: () => null,
+}));
 
 jest.mock("expo-crypto", () => ({
   randomUUID: jest.fn(() => "sos-idem-1"),
@@ -44,11 +60,20 @@ jest.mock("expo-notifications", () => ({
   setNotificationChannelAsync: (...args: unknown[]) => mockSetChannel(...args),
   getPermissionsAsync: (...args: unknown[]) => mockGetPermissions(...args),
   requestPermissionsAsync: (...args: unknown[]) => mockRequestPermissions(...args),
-  getDevicePushTokenAsync: (...args: unknown[]) => mockGetDevicePushToken(...args),
+  getDevicePushTokenAsync: (...args: unknown[]) => {
+    if (mockIsExpoGo) {
+      throw new Error("Android Push notifications removed in Expo Go");
+    }
+    return mockGetDevicePushToken(...args);
+  },
   getAllScheduledNotificationsAsync: (...args: unknown[]) => mockGetAllScheduled(...args),
   scheduleNotificationAsync: (...args: unknown[]) => mockScheduleNotification(...args),
   cancelScheduledNotificationAsync: (...args: unknown[]) => mockCancelScheduled(...args),
+  addNotificationResponseReceivedListener: () => mockAddResponseListener(),
   addPushTokenListener: jest.fn((cb: (tok: { data: unknown }) => void) => {
+    if (mockIsExpoGo) {
+      throw new Error("Android Push notifications removed in Expo Go");
+    }
     mockTokenListener = cb;
     return { remove: jest.fn() };
   }),
@@ -56,6 +81,9 @@ jest.mock("expo-notifications", () => ({
 
 jest.mock("expo-router", () => ({
   router: { push: (...args: unknown[]) => mockPush(...args), replace: jest.fn() },
+  Stack: Object.assign(({ children }: { children?: React.ReactNode }) => <>{children}</>, {
+    Screen: () => null,
+  }),
 }));
 
 function makeAdapter(): AuthAdapter {
@@ -121,14 +149,16 @@ describe("mobile SOS confirmation and remote/local notifications", () => {
 
   beforeEach(() => {
     Platform.OS = "android";
+    mockIsExpoGo = false;
     mockTokenListener = null;
-    mockGetPermissions.mockResolvedValue({ status: "granted" });
-    mockRequestPermissions.mockResolvedValue({ status: "granted" });
-    mockGetDevicePushToken.mockResolvedValue({ data: "fcm-device-token-abcdef123456" });
-    mockGetAllScheduled.mockResolvedValue([]);
-    mockScheduleNotification.mockResolvedValue("checkin-reminder-chk-1");
-    mockCancelScheduled.mockResolvedValue(undefined);
-    mockSetChannel.mockResolvedValue(undefined);
+    mockGetPermissions.mockClear().mockResolvedValue({ status: "granted" });
+    mockRequestPermissions.mockClear().mockResolvedValue({ status: "granted" });
+    mockGetDevicePushToken.mockClear().mockResolvedValue({ data: "fcm-device-token-abcdef123456" });
+    mockGetAllScheduled.mockClear().mockResolvedValue([]);
+    mockScheduleNotification.mockClear().mockResolvedValue("checkin-reminder-chk-1");
+    mockCancelScheduled.mockClear().mockResolvedValue(undefined);
+    mockSetChannel.mockClear().mockResolvedValue(undefined);
+    mockAddResponseListener.mockClear();
   });
 
   afterEach(() => {
@@ -254,6 +284,62 @@ describe("mobile SOS confirmation and remote/local notifications", () => {
         headers: expect.objectContaining({ "Idempotency-Key": "sos-idem-1" }),
       }),
     );
+    unmount();
+    client.clear();
+  });
+
+  it("skips remote push APIs cleanly in Expo Go while keeping local reminders, auth, journey & SOS working", async () => {
+    mockIsExpoGo = true;
+    expect(isExpoGoRuntime()).toBe(true);
+
+    const fetchMock = jest.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      if (url.endsWith("/sos") && method === "POST") {
+        return Promise.resolve(jsonResponse(makeJourney("ESCALATING")));
+      }
+      return Promise.resolve(jsonResponse({ items: [makeJourney("ACTIVE", "chk-expogo")], next_token: null }));
+    });
+
+    const outcome = await requestAndRegisterPushDevice("jwt-expogo");
+    expect(outcome.status).toBe("unavailable");
+    expect(outcome.message).toMatch(/Expo Go/i);
+    expect(mockGetDevicePushToken).not.toHaveBeenCalled();
+
+    // Must not throw or call addPushTokenListener when running inside Expo Go.
+    const unsub = subscribePushTokenRefresh("jwt-expogo");
+    expect(mockTokenListener).toBeNull();
+    unsub();
+
+    // Local check-in reminder scheduling continues working in Expo Go.
+    await syncLocalCheckInReminder(makeJourney("ACTIVE", "chk-expogo"));
+    expect(mockScheduleNotification).toHaveBeenCalledWith(
+      expect.objectContaining({ identifier: "checkin-reminder-chk-expogo" }),
+    );
+
+    // PushLifecycleBridge + ActiveDashboardScreen boot cleanly and support SOS in Expo Go.
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { unmount } = await render(
+      <QueryClientProvider client={client}>
+        <AuthProvider adapter={makeAdapter()}>
+          <PushLifecycleBridge />
+          <ActiveDashboardScreen />
+        </AuthProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Trigger SOS" })).toBeTruthy();
+    });
+    expect(mockAddResponseListener).toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalledWith(
+      expect.stringContaining("/api/v1/me/devices"),
+      expect.anything(),
+    );
+
+    await fireEvent.press(screen.getByRole("button", { name: "Trigger SOS" }));
+    expect(screen.getByText("Confirm Urgent SOS Alert")).toBeTruthy();
+
     unmount();
     client.clear();
   });
