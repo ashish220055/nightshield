@@ -233,3 +233,19 @@ export interface DeleteDeviceResponse {
   device_id: string;
   deleted: boolean;
 }
+
+export interface MockVerificationChallenge {
+  challenge_id: string;
+  contact_id: string;
+  channel: string;
+  destination_masked: string;
+  code: string;
+}
+
+export interface MockNotificationMessage {
+  notification_id: string;
+  journey_id: string;
+  channel: string;
+  template_key: string;
+  message_text: string;
+}

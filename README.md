@@ -8,7 +8,7 @@ Travellers create journeys with check-in intervals, grace periods, and verified 
 
 ---
 
-## Current Status: Milestone 9.5 — Sub-Phase 2 (Android Auth, SecureStore & Session Refresh)
+## Current Status: Milestone 9.5 — Sub-Phase 3 (Android Journeys, Contacts & Check-Ins)
 
 - **Target AWS Region:** `ap-south-1` (Mumbai)
 - **Web Frontend Stack (`frontend/`):** React, TypeScript, Vite, React Router, TanStack Query, Cognito / Mock Auth, Responsive PWA

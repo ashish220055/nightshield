@@ -50,6 +50,7 @@ export default function RootLayout() {
         >
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen name="(auth)" options={{ headerShown: false }} />
+          <Stack.Screen name="journey/[id]" options={{ title: "Journey Details" }} />
         </Stack>
       </AuthProvider>
     </QueryClientProvider>

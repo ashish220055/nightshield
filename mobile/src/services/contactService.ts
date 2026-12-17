@@ -1,0 +1,51 @@
+import { apiFetch } from "./apiClient";
+import type {
+  ContactListResponse,
+  CreateContactRequest,
+  MockVerificationChallenge,
+  TrustedContact,
+} from "../types/api";
+
+export function listContacts(token: string): Promise<ContactListResponse> {
+  return apiFetch<ContactListResponse>("/api/v1/contacts", { token });
+}
+
+export function createContact(
+  token: string,
+  payload: CreateContactRequest,
+): Promise<TrustedContact> {
+  return apiFetch<TrustedContact>("/api/v1/contacts", {
+    method: "POST",
+    token,
+    body: JSON.stringify(payload),
+  });
+}
+
+export function verifyContact(
+  token: string,
+  contactId: string,
+  code: string,
+): Promise<TrustedContact> {
+  return apiFetch<TrustedContact>(`/api/v1/contacts/${encodeURIComponent(contactId)}/verify`, {
+    method: "POST",
+    token,
+    body: JSON.stringify({ code }),
+  });
+}
+
+export function deleteContact(
+  token: string,
+  contactId: string,
+): Promise<{ deleted: boolean; contact_id: string }> {
+  return apiFetch<{ deleted: boolean; contact_id: string }>(
+    `/api/v1/contacts/${encodeURIComponent(contactId)}`,
+    {
+      method: "DELETE",
+      token,
+    },
+  );
+}
+
+export function fetchMockVerifications(): Promise<{ items: MockVerificationChallenge[] }> {
+  return apiFetch<{ items: MockVerificationChallenge[] }>("/api/v1/dev/mock-verifications");
+}
