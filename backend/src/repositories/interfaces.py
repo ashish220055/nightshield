@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
+from src.models.checkin import CheckIn
 from src.models.contact import TrustedContact
 from src.models.idempotency import IdempotencyRecord
 from src.models.journey import Journey, JourneyEvent
@@ -100,8 +101,9 @@ class JourneyRepository(Protocol):
         *,
         event: JourneyEvent,
         acquire_active_guard: bool,
+        checkin: CheckIn | None = None,
     ) -> Journey:
-        """Persist a new journey + initial event, atomically acquiring active guard if active."""
+        """Persist a new journey + event (+ initial check-in), atomically guarding active."""
         ...
 
     def transition_journey(
@@ -114,12 +116,32 @@ class JourneyRepository(Protocol):
         event: JourneyEvent,
         acquire_active_guard: bool = False,
         release_active_guard: bool = False,
+        expected_checkin_id: str | None = None,
+        expected_checkin_status: str | None = None,
+        updated_checkin: CheckIn | None = None,
+        new_checkin: CheckIn | None = None,
     ) -> Journey:
-        """Atomically transition journey state, update active guard if needed, and log event."""
+        """Atomically transition journey/check-in state, update guard if needed, and log event."""
         ...
 
     def list_events(self, journey_id: str) -> list[JourneyEvent]:
         """List audit events for a journey ordered chronologically."""
+        ...
+
+    def append_event(self, event: JourneyEvent) -> None:
+        """Append a single audit event to JourneyEvents."""
+        ...
+
+
+class CheckInRepository(Protocol):
+    """Persistence contract for the DynamoDB CheckIns table."""
+
+    def get_by_id(self, journey_id: str, checkin_id: str) -> CheckIn | None:
+        """Fetch a check-in record by (journey_id, checkin_id)."""
+        ...
+
+    def list_by_journey(self, journey_id: str) -> list[CheckIn]:
+        """List all check-ins for a journey ordered by sequence."""
         ...
 
 

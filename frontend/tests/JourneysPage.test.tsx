@@ -55,7 +55,15 @@ describe("JourneysPage", () => {
       checkin_interval_seconds: 900,
       grace_period_seconds: 180,
       next_checkin_due_at: "2026-12-17T18:15:00Z",
-      current_checkin_id: null,
+      current_checkin_id: "chk-1",
+      current_checkin: {
+        checkin_id: "chk-1",
+        sequence: 1,
+        status: "PENDING",
+        due_at: "2026-12-17T18:15:00Z",
+        reminder_at: "2026-12-17T18:13:00Z",
+        confirmed_at: null,
+      },
       escalation_level: 0,
       contact_ids: ["cnt-1"],
       location_sharing_enabled: false,
@@ -66,10 +74,24 @@ describe("JourneysPage", () => {
       completed_at: null,
       cancelled_at: null,
     };
-    const safeJourney = {
+    const confirmedJourney = {
       ...activeJourney,
-      status: "SAFE",
       version: 2,
+      next_checkin_due_at: "2026-12-17T18:20:00Z",
+      current_checkin_id: "chk-2",
+      current_checkin: {
+        checkin_id: "chk-2",
+        sequence: 2,
+        status: "PENDING",
+        due_at: "2026-12-17T18:20:00Z",
+        reminder_at: "2026-12-17T18:18:00Z",
+        confirmed_at: null,
+      },
+    };
+    const safeJourney = {
+      ...confirmedJourney,
+      status: "SAFE",
+      version: 3,
       completed_at: "2026-12-17T18:10:00Z",
     };
 
@@ -115,6 +137,18 @@ describe("JourneysPage", () => {
         }),
       )
       .mockResolvedValueOnce(
+        new Response(JSON.stringify(confirmedJourney), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ items: [confirmedJourney], next_token: null }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      )
+      .mockResolvedValueOnce(
         new Response(JSON.stringify(safeJourney), {
           status: 200,
           headers: { "Content-Type": "application/json" },
@@ -151,6 +185,14 @@ describe("JourneysPage", () => {
         }),
       }),
     );
+
+    fireEvent.click(screen.getByRole("button", { name: /Confirm Check-In/i }));
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        "/api/v1/journeys/jrn-1/check-ins",
+        expect.objectContaining({ method: "POST" }),
+      );
+    });
 
     fireEvent.click(screen.getByRole("button", { name: /Mark Safe Arrival/i }));
 

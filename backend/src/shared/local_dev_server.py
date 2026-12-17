@@ -6,6 +6,7 @@ import json
 import logging
 import re
 from collections.abc import Callable
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.parse import parse_qs, urlparse
@@ -15,19 +16,24 @@ from src.handlers.contacts import contacts_handler
 from src.handlers.health import live_handler, ready_handler
 from src.handlers.journeys import journeys_handler
 from src.handlers.me import get_me_handler
-from src.integrations.mocks import MockContactVerificationAdapter
+from src.integrations.mocks import MockContactVerificationAdapter, MockSchedulerAdapter
+from src.models.checkin import ScheduledEventPayload
+from src.repositories.memory_checkin_repository import InMemoryCheckInRepository
 from src.repositories.memory_contact_repository import InMemoryContactRepository
 from src.repositories.memory_idempotency_repository import InMemoryIdempotencyRepository
 from src.repositories.memory_journey_repository import InMemoryJourneyRepository
 from src.repositories.memory_user_repository import InMemoryUserRepository
+from src.services.checkin_service import CheckInService
 from src.services.contact_service import ContactService
 from src.services.idempotency_service import IdempotencyService
 from src.services.journey_service import JourneyService
 from src.services.user_service import UserService
-from src.shared.clock import SystemClock
+from src.shared.auth import extract_authenticated_user
+from src.shared.clock import FrozenClock, SystemClock
 from src.shared.config import Settings, get_settings
 from src.shared.errors import build_error_envelope
 from src.shared.logging import get_logger, log_event
+from src.shared.responses import error_response, extract_request_id, json_response, parse_json_body
 
 HandlerFn = Callable[[dict[str, Any], Any], dict[str, Any]]
 
@@ -35,8 +41,10 @@ _LOCAL_CLOCK = SystemClock()
 _LOCAL_USER_REPOSITORY = InMemoryUserRepository()
 _LOCAL_CONTACT_REPOSITORY = InMemoryContactRepository()
 _LOCAL_JOURNEY_REPOSITORY = InMemoryJourneyRepository(user_repository=_LOCAL_USER_REPOSITORY)
+_LOCAL_CHECKIN_REPOSITORY = InMemoryCheckInRepository(journey_repository=_LOCAL_JOURNEY_REPOSITORY)
 _LOCAL_IDEMPOTENCY_REPOSITORY = InMemoryIdempotencyRepository(clock=_LOCAL_CLOCK)
 _LOCAL_VERIFICATION_ADAPTER = MockContactVerificationAdapter()
+_LOCAL_SCHEDULER_ADAPTER = MockSchedulerAdapter()
 _LOCAL_USER_SERVICE = UserService(repository=_LOCAL_USER_REPOSITORY, clock=_LOCAL_CLOCK)
 _LOCAL_CONTACT_SERVICE = ContactService(
     contact_repository=_LOCAL_CONTACT_REPOSITORY,
@@ -44,10 +52,19 @@ _LOCAL_CONTACT_SERVICE = ContactService(
     verification_adapter=_LOCAL_VERIFICATION_ADAPTER,
     clock=_LOCAL_CLOCK,
 )
+_LOCAL_CHECKIN_SERVICE = CheckInService(
+    journey_repository=_LOCAL_JOURNEY_REPOSITORY,
+    checkin_repository=_LOCAL_CHECKIN_REPOSITORY,
+    user_repository=_LOCAL_USER_REPOSITORY,
+    scheduler=_LOCAL_SCHEDULER_ADAPTER,
+    clock=_LOCAL_CLOCK,
+)
 _LOCAL_JOURNEY_SERVICE = JourneyService(
     journey_repository=_LOCAL_JOURNEY_REPOSITORY,
     user_repository=_LOCAL_USER_REPOSITORY,
     contact_repository=_LOCAL_CONTACT_REPOSITORY,
+    checkin_repository=_LOCAL_CHECKIN_REPOSITORY,
+    checkin_service=_LOCAL_CHECKIN_SERVICE,
     clock=_LOCAL_CLOCK,
 )
 _LOCAL_IDEMPOTENCY_SERVICE = IdempotencyService(
@@ -57,7 +74,9 @@ _LOCAL_IDEMPOTENCY_SERVICE = IdempotencyService(
 
 _CONTACT_VERIFY_PATTERN = re.compile(r"^/api/v1/contacts/([^/]+)/verify$")
 _CONTACT_ITEM_PATTERN = re.compile(r"^/api/v1/contacts/([^/]+)$")
-_JOURNEY_SUB_PATTERN = re.compile(r"^/api/v1/journeys/([^/]+)/(events|start|safe-arrival|cancel)$")
+_JOURNEY_SUB_PATTERN = re.compile(
+    r"^/api/v1/journeys/([^/]+)/(events|start|check-ins|safe-arrival|cancel)$"
+)
 _JOURNEY_ITEM_PATTERN = re.compile(r"^/api/v1/journeys/([^/]+)$")
 
 
@@ -91,9 +110,52 @@ def _local_journeys_handler(event: dict[str, Any], context: Any) -> dict[str, An
         event,
         context,
         journey_service=_LOCAL_JOURNEY_SERVICE,
+        checkin_service=_LOCAL_CHECKIN_SERVICE,
         idempotency_service=_LOCAL_IDEMPOTENCY_SERVICE,
         settings=_local_settings(),
     )
+
+
+def _local_simulate_deadline_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
+    """Local-dev-only endpoint simulating a missed check-in deadline for manual demos."""
+    del context
+    request_id = extract_request_id(event)
+    settings = _local_settings()
+    try:
+        auth_user = extract_authenticated_user(event, settings=settings)
+        payload = parse_json_body(event)
+        journey_id = str(payload.get("journey_id", "")).strip()
+        journey = _LOCAL_JOURNEY_SERVICE.get_journey(auth_user.user_id, journey_id)
+        if not journey.current_checkin:
+            return json_response(
+                200,
+                {"processed": False, "stale_ignored": True},
+                request_id=request_id,
+            )
+
+        due_dt = datetime.fromisoformat(journey.current_checkin.due_at.replace("Z", "+00:00"))
+        sim_clock = FrozenClock(due_dt)
+        sim_clock.advance(5)
+        sim_service = CheckInService(
+            journey_repository=_LOCAL_JOURNEY_REPOSITORY,
+            checkin_repository=_LOCAL_CHECKIN_REPOSITORY,
+            user_repository=_LOCAL_USER_REPOSITORY,
+            scheduler=_LOCAL_SCHEDULER_ADAPTER,
+            clock=sim_clock,
+        )
+        result = sim_service.process_deadline_event(
+            ScheduledEventPayload(
+                event_id=f"sim-{uuid4()}",
+                journey_id=journey.journey_id,
+                checkin_id=journey.current_checkin.checkin_id,
+                expected_journey_version=journey.version,
+                event_type="CHECKIN_DEADLINE",
+                scheduled_for=journey.current_checkin.due_at,
+            )
+        )
+        return json_response(200, result, request_id=request_id)
+    except Exception as exc:
+        return error_response(exc, request_id=request_id)
 
 
 def _local_mock_verifications_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
@@ -126,6 +188,7 @@ def _resolve_route(method: str, path: str) -> tuple[HandlerFn | None, dict[str, 
         ("GET", "/api/v1/journeys"): _local_journeys_handler,
         ("POST", "/api/v1/journeys"): _local_journeys_handler,
         ("GET", "/api/v1/dev/mock-verifications"): _local_mock_verifications_handler,
+        ("POST", "/api/v1/dev/simulate-deadline"): _local_simulate_deadline_handler,
     }
     if (method, path) in static_routes:
         return static_routes[(method, path)], {}

@@ -33,7 +33,13 @@ class Settings(BaseSettings):
     trusted_contacts_table_name: str = "nightshield-local-trusted-contacts"
     journeys_table_name: str = "nightshield-local-journeys"
     journey_events_table_name: str = "nightshield-local-journey-events"
+    checkins_table_name: str = "nightshield-local-checkins"
     idempotency_table_name: str = "nightshield-local-idempotency"
+    scheduler_provider: Literal["mock", "eventbridge"] = "mock"
+    scheduler_group_name: str = "nightshield-local-schedules"
+    scheduler_role_arn: str = ""
+    reminder_lambda_arn: str = ""
+    deadline_lambda_arn: str = ""
     cognito_user_pool_id: str = ""
     cognito_client_id: str = ""
 

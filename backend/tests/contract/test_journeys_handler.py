@@ -1,4 +1,4 @@
-"""Contract tests for JWT-protected /api/v1/journeys handlers."""
+"""Contract tests for JWT-protected /api/v1/journeys and check-in handlers."""
 
 from __future__ import annotations
 
@@ -6,12 +6,14 @@ import json
 from datetime import UTC, datetime
 
 from src.handlers.journeys import journeys_handler
-from src.integrations.mocks import MockContactVerificationAdapter
+from src.integrations.mocks import MockContactVerificationAdapter, MockSchedulerAdapter
 from src.models.contact import CreateContactRequest, VerifyContactRequest
+from src.repositories.memory_checkin_repository import InMemoryCheckInRepository
 from src.repositories.memory_contact_repository import InMemoryContactRepository
 from src.repositories.memory_idempotency_repository import InMemoryIdempotencyRepository
 from src.repositories.memory_journey_repository import InMemoryJourneyRepository
 from src.repositories.memory_user_repository import InMemoryUserRepository
+from src.services.checkin_service import CheckInService
 from src.services.contact_service import ContactService
 from src.services.idempotency_service import IdempotencyService
 from src.services.journey_service import JourneyService
@@ -43,10 +45,13 @@ def _event(
     }
 
 
-def _build_services() -> tuple[JourneyService, IdempotencyService, str]:
+def _build_services() -> tuple[JourneyService, CheckInService, IdempotencyService, str]:
     clock = FrozenClock(datetime(2026, 12, 17, 18, 0, 0, tzinfo=UTC))
     user_repo = InMemoryUserRepository()
     contact_repo = InMemoryContactRepository()
+    journey_repo = InMemoryJourneyRepository(user_repository=user_repo)
+    checkin_repo = InMemoryCheckInRepository(journey_repository=journey_repo)
+
     contact_service = ContactService(
         contact_repository=contact_repo,
         user_repository=user_repo,
@@ -59,24 +64,35 @@ def _build_services() -> tuple[JourneyService, IdempotencyService, str]:
         CreateContactRequest(name="Priya", email="p@example.com", notification_channels=["EMAIL"]),
     )
     contact_service.verify_contact(
-        "user-1", created.contact_id, VerifyContactRequest(code="123456")
+        "user-1",
+        created.contact_id,
+        VerifyContactRequest(code="123456"),
     )
 
+    checkin_service = CheckInService(
+        journey_repository=journey_repo,
+        checkin_repository=checkin_repo,
+        user_repository=user_repo,
+        scheduler=MockSchedulerAdapter(),
+        clock=clock,
+    )
     journey_service = JourneyService(
-        journey_repository=InMemoryJourneyRepository(user_repository=user_repo),
+        journey_repository=journey_repo,
         user_repository=user_repo,
         contact_repository=contact_repo,
+        checkin_repository=checkin_repo,
+        checkin_service=checkin_service,
         clock=clock,
     )
     idempotency_service = IdempotencyService(
         repository=InMemoryIdempotencyRepository(clock=clock),
         clock=clock,
     )
-    return journey_service, idempotency_service, created.contact_id
+    return journey_service, checkin_service, idempotency_service, created.contact_id
 
 
-def test_journeys_handler_create_replay_list_and_safe_arrival() -> None:
-    journey_service, idem_service, contact_id = _build_services()
+def test_journeys_handler_create_replay_checkin_and_safe_arrival() -> None:
+    journey_service, checkin_service, idem_service, contact_id = _build_services()
     settings = Settings.model_validate({"app_env": "dev"})
 
     payload: dict[str, object] = {
@@ -91,6 +107,7 @@ def test_journeys_handler_create_replay_list_and_safe_arrival() -> None:
     missing_key_resp = journeys_handler(
         _event("POST", "/api/v1/journeys", body=payload),
         journey_service=journey_service,
+        checkin_service=checkin_service,
         idempotency_service=idem_service,
         settings=settings,
     )
@@ -99,16 +116,19 @@ def test_journeys_handler_create_replay_list_and_safe_arrival() -> None:
     first_resp = journeys_handler(
         _event("POST", "/api/v1/journeys", body=payload, headers={"Idempotency-Key": "idem-1"}),
         journey_service=journey_service,
+        checkin_service=checkin_service,
         idempotency_service=idem_service,
         settings=settings,
     )
     first_body = json.loads(first_resp["body"])
     assert first_resp["statusCode"] == 201
     assert first_body["status"] == "ACTIVE"
+    assert first_body["current_checkin"]["sequence"] == 1
 
     replay_resp = journeys_handler(
         _event("POST", "/api/v1/journeys", body=payload, headers={"Idempotency-Key": "idem-1"}),
         journey_service=journey_service,
+        checkin_service=checkin_service,
         idempotency_service=idem_service,
         settings=settings,
     )
@@ -123,25 +143,30 @@ def test_journeys_handler_create_replay_list_and_safe_arrival() -> None:
             headers={"Idempotency-Key": "idem-1"},
         ),
         journey_service=journey_service,
+        checkin_service=checkin_service,
         idempotency_service=idem_service,
         settings=settings,
     )
     assert mismatch_resp["statusCode"] == 409
     assert json.loads(mismatch_resp["body"])["error"]["code"] == "IDEMPOTENCY_KEY_REUSED"
 
-    list_resp = journeys_handler(
-        _event("GET", "/api/v1/journeys"),
+    jid = first_body["journey_id"]
+    checkin_resp = journeys_handler(
+        _event("POST", f"/api/v1/journeys/{jid}/check-ins", path_params={"id": jid}),
         journey_service=journey_service,
+        checkin_service=checkin_service,
         idempotency_service=idem_service,
         settings=settings,
     )
-    assert list_resp["statusCode"] == 200
-    assert len(json.loads(list_resp["body"])["items"]) == 1
+    checkin_body = json.loads(checkin_resp["body"])
+    assert checkin_resp["statusCode"] == 200
+    assert checkin_body["version"] == 2
+    assert checkin_body["current_checkin"]["sequence"] == 2
 
-    jid = first_body["journey_id"]
     safe_resp = journeys_handler(
         _event("POST", f"/api/v1/journeys/{jid}/safe-arrival", path_params={"id": jid}),
         journey_service=journey_service,
+        checkin_service=checkin_service,
         idempotency_service=idem_service,
         settings=settings,
     )
@@ -151,8 +176,9 @@ def test_journeys_handler_create_replay_list_and_safe_arrival() -> None:
     events_resp = journeys_handler(
         _event("GET", f"/api/v1/journeys/{jid}/events", path_params={"id": jid}),
         journey_service=journey_service,
+        checkin_service=checkin_service,
         idempotency_service=idem_service,
         settings=settings,
     )
     assert events_resp["statusCode"] == 200
-    assert len(json.loads(events_resp["body"])["items"]) == 2
+    assert len(json.loads(events_resp["body"])["items"]) == 3

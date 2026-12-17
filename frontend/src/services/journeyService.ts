@@ -52,6 +52,32 @@ export function startJourney(token: string, journeyId: string): Promise<Journey>
   });
 }
 
+export function confirmCheckIn(
+  token: string,
+  journeyId: string,
+  checkinId?: string,
+): Promise<Journey> {
+  return apiFetch<Journey>(`/api/v1/journeys/${encodeURIComponent(journeyId)}/check-ins`, {
+    method: "POST",
+    token,
+    body: JSON.stringify(checkinId ? { checkin_id: checkinId } : {}),
+  });
+}
+
+export function simulateLocalDeadline(
+  token: string,
+  journeyId: string,
+): Promise<{ processed: boolean; stale_ignored: boolean; journey_status?: string }> {
+  return apiFetch<{ processed: boolean; stale_ignored: boolean; journey_status?: string }>(
+    "/api/v1/dev/simulate-deadline",
+    {
+      method: "POST",
+      token,
+      body: JSON.stringify({ journey_id: journeyId }),
+    },
+  );
+}
+
 export function markSafeArrival(token: string, journeyId: string): Promise<Journey> {
   return apiFetch<Journey>(`/api/v1/journeys/${encodeURIComponent(journeyId)}/safe-arrival`, {
     method: "POST",

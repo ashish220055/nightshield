@@ -1,10 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 import { useAuth } from "../app/authContextDef";
+import { CheckInCountdown } from "../components/CheckInCountdown";
 import { JourneyStatusBadge } from "../components/JourneyStatusBadge";
 import { ApiError } from "../services/apiClient";
 import {
   cancelJourney,
+  confirmCheckIn,
   getJourney,
   listJourneyEvents,
   markSafeArrival,
@@ -31,8 +33,11 @@ export function JourneyDetailPage() {
   });
 
   const actionMutation = useMutation({
-    mutationFn: (action: "start" | "safe" | "cancel") => {
+    mutationFn: (action: "start" | "checkin" | "safe" | "cancel") => {
       if (action === "start") return startJourney(token, journeyId);
+      if (action === "checkin") {
+        return confirmCheckIn(token, journeyId, journey?.current_checkin?.checkin_id);
+      }
       if (action === "safe") return markSafeArrival(token, journeyId);
       return cancelJourney(token, journeyId);
     },
@@ -113,6 +118,16 @@ export function JourneyDetailPage() {
                   type="button"
                   className="ns-button ns-button-primary"
                   disabled={actionMutation.isPending}
+                  onClick={() => actionMutation.mutate("checkin")}
+                >
+                  Confirm Check-In
+                </button>
+              )}
+              {isNonTerminal && (
+                <button
+                  type="button"
+                  className="ns-button"
+                  disabled={actionMutation.isPending}
                   onClick={() => actionMutation.mutate("safe")}
                 >
                   Mark Safe Arrival
@@ -130,6 +145,14 @@ export function JourneyDetailPage() {
               )}
             </div>
           </div>
+
+          {isNonTerminal && (
+            <CheckInCountdown
+              dueAtIso={journey.next_checkin_due_at}
+              status={journey.status}
+              currentCheckIn={journey.current_checkin}
+            />
+          )}
 
           {actionMutation.isError && (
             <p className="ns-error-text" role="alert" style={{ marginTop: "0.75rem" }}>

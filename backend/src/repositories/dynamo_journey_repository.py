@@ -11,6 +11,7 @@ from boto3.dynamodb.conditions import Key
 from boto3.dynamodb.types import TypeSerializer
 from botocore.exceptions import ClientError
 
+from src.models.checkin import CheckIn
 from src.models.journey import Journey, JourneyEvent
 from src.shared.errors import ConflictError
 
@@ -45,6 +46,7 @@ class DynamoJourneyRepository:
         journeys_table_name: str,
         journey_events_table_name: str,
         users_table_name: str,
+        checkins_table_name: str = "nightshield-local-checkins",
         dynamodb_resource: Any | None = None,
         dynamodb_client: Any | None = None,
         region: str = "ap-south-1",
@@ -52,6 +54,7 @@ class DynamoJourneyRepository:
         self._journeys_table_name = journeys_table_name
         self._events_table_name = journey_events_table_name
         self._users_table_name = users_table_name
+        self._checkins_table_name = checkins_table_name
         self._resource = dynamodb_resource or boto3.resource("dynamodb", region_name=region)
         self._client = dynamodb_client or boto3.client("dynamodb", region_name=region)
         self._journeys_table = self._resource.Table(journeys_table_name)
@@ -95,6 +98,7 @@ class DynamoJourneyRepository:
         *,
         event: JourneyEvent,
         acquire_active_guard: bool,
+        checkin: CheckIn | None = None,
     ) -> Journey:
         transact_items: list[dict[str, Any]] = [
             {
@@ -129,6 +133,16 @@ class DynamoJourneyRepository:
                     }
                 }
             )
+        if checkin is not None:
+            transact_items.append(
+                {
+                    "Put": {
+                        "TableName": self._checkins_table_name,
+                        "Item": _serialize_item(checkin.model_dump(exclude_none=True)),
+                        "ConditionExpression": "attribute_not_exists(checkin_id)",
+                    }
+                }
+            )
         transact_items.append(
             {
                 "Put": {
@@ -152,6 +166,10 @@ class DynamoJourneyRepository:
         event: JourneyEvent,
         acquire_active_guard: bool = False,
         release_active_guard: bool = False,
+        expected_checkin_id: str | None = None,
+        expected_checkin_status: str | None = None,
+        updated_checkin: CheckIn | None = None,
+        new_checkin: CheckIn | None = None,
     ) -> Journey:
         transact_items: list[dict[str, Any]] = [
             {
@@ -214,6 +232,34 @@ class DynamoJourneyRepository:
                 }
             )
 
+        if updated_checkin is not None and expected_checkin_id and expected_checkin_status:
+            transact_items.append(
+                {
+                    "Put": {
+                        "TableName": self._checkins_table_name,
+                        "Item": _serialize_item(updated_checkin.model_dump(exclude_none=True)),
+                        "ConditionExpression": (
+                            "attribute_exists(checkin_id) AND #cst = :expected_checkin_status"
+                        ),
+                        "ExpressionAttributeNames": {"#cst": "status"},
+                        "ExpressionAttributeValues": _serialize_item(
+                            {":expected_checkin_status": expected_checkin_status}
+                        ),
+                    }
+                }
+            )
+
+        if new_checkin is not None:
+            transact_items.append(
+                {
+                    "Put": {
+                        "TableName": self._checkins_table_name,
+                        "Item": _serialize_item(new_checkin.model_dump(exclude_none=True)),
+                        "ConditionExpression": "attribute_not_exists(checkin_id)",
+                    }
+                }
+            )
+
         transact_items.append(
             {
                 "Put": {
@@ -233,6 +279,17 @@ class DynamoJourneyRepository:
             ConsistentRead=True,
         )
         return [JourneyEvent.model_validate(item) for item in response.get("Items", [])]
+
+    def append_event(self, event: JourneyEvent) -> None:
+        try:
+            self._events_table.put_item(
+                Item=event.model_dump(exclude_none=True),
+                ConditionExpression="attribute_not_exists(occurred_at_event_id)",
+            )
+        except ClientError as exc:
+            if exc.response.get("Error", {}).get("Code") == "ConditionalCheckFailedException":
+                return
+            raise
 
     def _execute_transaction(
         self,

@@ -2,15 +2,18 @@ import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { useAuth } from "../app/authContextDef";
+import { CheckInCountdown } from "../components/CheckInCountdown";
 import { JourneyStatusBadge } from "../components/JourneyStatusBadge";
 import { ApiError } from "../services/apiClient";
 import { listContacts } from "../services/contactService";
 import {
   cancelJourney,
+  confirmCheckIn,
   createJourney,
   generateIdempotencyKey,
   listJourneys,
   markSafeArrival,
+  simulateLocalDeadline,
   startJourney,
 } from "../services/journeyService";
 
@@ -22,7 +25,7 @@ function defaultArrivalLocalInput(): string {
 }
 
 export function JourneysPage() {
-  const { session } = useAuth();
+  const { session, authMode } = useAuth();
   const queryClient = useQueryClient();
   const token = session?.idToken ?? "";
 
@@ -90,15 +93,19 @@ export function JourneysPage() {
   });
 
   const actionMutation = useMutation({
-    mutationFn: ({
+    mutationFn: async ({
       action,
       journeyId,
+      checkinId,
     }: {
-      action: "start" | "safe" | "cancel";
+      action: "start" | "checkin" | "safe" | "cancel" | "simulate-deadline";
       journeyId: string;
+      checkinId?: string;
     }) => {
       if (action === "start") return startJourney(token, journeyId);
+      if (action === "checkin") return confirmCheckIn(token, journeyId, checkinId);
       if (action === "safe") return markSafeArrival(token, journeyId);
+      if (action === "simulate-deadline") return simulateLocalDeadline(token, journeyId);
       return cancelJourney(token, journeyId);
     },
     onSuccess: () => invalidateAll(),
@@ -150,14 +157,32 @@ export function JourneysPage() {
                 Active Journey: {activeJourney.destination_label}
               </h1>
               <p className="ns-muted" style={{ margin: 0, fontSize: "0.9rem" }}>
-                Expected arrival: {activeJourney.expected_arrival_at} &middot; Next check-in due:{" "}
-                {activeJourney.next_checkin_due_at ?? "Pending"}
+                Expected arrival: {activeJourney.expected_arrival_at}
               </p>
+              <CheckInCountdown
+                dueAtIso={activeJourney.next_checkin_due_at}
+                status={activeJourney.status}
+                currentCheckIn={activeJourney.current_checkin}
+              />
             </div>
             <div style={{ display: "flex", gap: "0.6rem", flexWrap: "wrap" }}>
               <button
                 type="button"
                 className="ns-button ns-button-primary"
+                disabled={actionMutation.isPending}
+                onClick={() =>
+                  actionMutation.mutate({
+                    action: "checkin",
+                    journeyId: activeJourney.journey_id,
+                    checkinId: activeJourney.current_checkin?.checkin_id,
+                  })
+                }
+              >
+                Confirm Check-In
+              </button>
+              <button
+                type="button"
+                className="ns-button"
                 disabled={actionMutation.isPending}
                 onClick={() =>
                   actionMutation.mutate({ action: "safe", journeyId: activeJourney.journey_id })
@@ -175,6 +200,21 @@ export function JourneysPage() {
               >
                 Cancel Journey
               </button>
+              {authMode === "mock" && activeJourney.status === "ACTIVE" && (
+                <button
+                  type="button"
+                  className="ns-button"
+                  disabled={actionMutation.isPending}
+                  onClick={() =>
+                    actionMutation.mutate({
+                      action: "simulate-deadline",
+                      journeyId: activeJourney.journey_id,
+                    })
+                  }
+                >
+                  Simulate Missed Deadline
+                </button>
+              )}
               <Link to={`/journeys/${activeJourney.journey_id}`} className="ns-button">
                 View Timeline
               </Link>

@@ -8,6 +8,7 @@ from typing import Any
 from pydantic import BaseModel, Field, field_validator
 
 from src.domain.journey_state_machine import JourneyStatus
+from src.models.checkin import CurrentCheckInSummary
 
 
 class Journey(BaseModel):
@@ -133,10 +134,16 @@ class JourneyResponse(BaseModel):
     updated_at: str
     completed_at: str | None = None
     cancelled_at: str | None = None
+    current_checkin: CurrentCheckInSummary | None = None
 
     @classmethod
-    def from_record(cls, record: Journey) -> JourneyResponse:
-        return cls(**record.model_dump())
+    def from_record(
+        cls,
+        record: Journey,
+        *,
+        current_checkin: CurrentCheckInSummary | None = None,
+    ) -> JourneyResponse:
+        return cls(**record.model_dump(), current_checkin=current_checkin)
 
 
 class JourneyListResponse(BaseModel):

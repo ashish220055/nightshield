@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
 from typing import Any
 from uuid import uuid4
 
@@ -11,6 +10,7 @@ from src.domain.journey_state_machine import (
     is_active_guarded_state,
     resolve_transition,
 )
+from src.models.checkin import CheckIn, CurrentCheckInSummary
 from src.models.journey import (
     CancelJourneyRequest,
     CreateJourneyRequest,
@@ -21,7 +21,13 @@ from src.models.journey import (
     JourneyResponse,
 )
 from src.models.user import UserProfile
-from src.repositories.interfaces import ContactRepository, JourneyRepository, UserRepository
+from src.repositories.interfaces import (
+    CheckInRepository,
+    ContactRepository,
+    JourneyRepository,
+    UserRepository,
+)
+from src.services.checkin_service import CheckInService
 from src.shared.auth import AuthenticatedUser
 from src.shared.clock import Clock, SystemClock, format_utc_iso
 from src.shared.errors import ConflictError, NotFoundError, ValidationAppError
@@ -36,12 +42,16 @@ class JourneyService:
         journey_repository: JourneyRepository,
         user_repository: UserRepository,
         contact_repository: ContactRepository,
+        checkin_repository: CheckInRepository | None = None,
+        checkin_service: CheckInService | None = None,
         clock: Clock | None = None,
     ) -> None:
         self._journeys = journey_repository
         self._users = user_repository
         self._contacts = contact_repository
+        self._checkins = checkin_repository
         self._clock = clock or SystemClock()
+        self._checkin_service = checkin_service
 
     def create_journey(
         self,
@@ -59,11 +69,28 @@ class JourneyService:
 
         journey_id = str(uuid4())
         is_active = request.start_immediately
+
+        initial_checkin: CheckIn | None = None
+        if is_active and self._checkin_service is not None:
+            lead_seconds = self._checkin_service.get_reminder_lead_seconds(auth_user.user_id)
+            initial_checkin = self._checkin_service.build_checkin(
+                journey_id=journey_id,
+                sequence=1,
+                interval_seconds=request.checkin_interval_seconds,
+                journey_version=1,
+                reminder_lead_seconds=lead_seconds,
+                now=now,
+            )
+
         next_due_iso = (
-            format_utc_iso(now + timedelta(seconds=request.checkin_interval_seconds))
-            if is_active
-            else None
+            initial_checkin.due_at
+            if initial_checkin is not None
+            else (format_utc_iso(now.replace(microsecond=0)) if False else None)
         )
+        if is_active and next_due_iso is None:
+            from datetime import timedelta
+
+            next_due_iso = format_utc_iso(now + timedelta(seconds=request.checkin_interval_seconds))
 
         journey = Journey(
             journey_id=journey_id,
@@ -76,6 +103,7 @@ class JourneyService:
             checkin_interval_seconds=request.checkin_interval_seconds,
             grace_period_seconds=request.grace_period_seconds,
             next_checkin_due_at=next_due_iso,
+            current_checkin_id=initial_checkin.checkin_id if initial_checkin else None,
             escalation_level=0,
             contact_ids=request.contact_ids,
             location_sharing_enabled=request.location_sharing_enabled,
@@ -95,8 +123,17 @@ class JourneyService:
             journey,
             event=event,
             acquire_active_guard=is_active,
+            checkin=initial_checkin,
         )
-        return JourneyResponse.from_record(created)
+        if is_active and initial_checkin is not None and self._checkin_service is not None:
+            self._checkin_service.schedule_checkin_timers(created, initial_checkin, now=now)
+
+        summary = (
+            CurrentCheckInSummary.from_record(initial_checkin)
+            if initial_checkin is not None
+            else None
+        )
+        return JourneyResponse.from_record(created, current_checkin=summary)
 
     def list_journeys(
         self,
@@ -112,13 +149,13 @@ class JourneyService:
             next_token=next_token,
         )
         return JourneyListResponse(
-            items=[JourneyResponse.from_record(item) for item in items],
+            items=[self._to_response(item) for item in items],
             next_token=cursor,
         )
 
     def get_journey(self, user_id: str, journey_id: str) -> JourneyResponse:
         journey = self._load_owned_journey(user_id, journey_id)
-        return JourneyResponse.from_record(journey)
+        return self._to_response(journey)
 
     def list_journey_events(self, user_id: str, journey_id: str) -> list[JourneyEventResponse]:
         self._load_owned_journey(user_id, journey_id)
@@ -131,14 +168,33 @@ class JourneyService:
 
         now = self._clock.utc_now()
         now_iso = format_utc_iso(now)
-        next_due_iso = format_utc_iso(now + timedelta(seconds=journey.checkin_interval_seconds))
         next_version = journey.version + 1
+
+        initial_checkin: CheckIn | None = None
+        if self._checkin_service is not None:
+            lead_seconds = self._checkin_service.get_reminder_lead_seconds(user_id)
+            initial_checkin = self._checkin_service.build_checkin(
+                journey_id=journey_id,
+                sequence=1,
+                interval_seconds=journey.checkin_interval_seconds,
+                journey_version=next_version,
+                reminder_lead_seconds=lead_seconds,
+                now=now,
+            )
+            next_due_iso = initial_checkin.due_at
+        else:
+            from datetime import timedelta
+
+            next_due_iso = format_utc_iso(now + timedelta(seconds=journey.checkin_interval_seconds))
 
         updated = journey.model_copy(
             update={
                 "status": next_status,
                 "started_at": now_iso,
                 "next_checkin_due_at": next_due_iso,
+                "current_checkin_id": (
+                    initial_checkin.checkin_id if initial_checkin else journey.current_checkin_id
+                ),
                 "version": next_version,
                 "updated_at": now_iso,
             }
@@ -158,8 +214,16 @@ class JourneyService:
             updated_journey=updated,
             event=event,
             acquire_active_guard=True,
+            new_checkin=initial_checkin,
         )
-        return JourneyResponse.from_record(saved)
+        if initial_checkin is not None and self._checkin_service is not None:
+            self._checkin_service.schedule_checkin_timers(saved, initial_checkin, now=now)
+        summary = (
+            CurrentCheckInSummary.from_record(initial_checkin)
+            if initial_checkin is not None
+            else None
+        )
+        return JourneyResponse.from_record(saved, current_checkin=summary)
 
     def mark_safe_arrival(self, user_id: str, journey_id: str) -> JourneyResponse:
         return self._complete_journey(
@@ -205,6 +269,14 @@ class JourneyService:
         now_iso = self._clock.utc_now_iso()
         next_version = journey.version + 1
 
+        pending_checkin: CheckIn | None = None
+        cancelled_checkin: CheckIn | None = None
+        if journey.current_checkin_id and self._checkins is not None:
+            loaded_checkin = self._checkins.get_by_id(journey_id, journey.current_checkin_id)
+            if loaded_checkin is not None and loaded_checkin.status == "PENDING":
+                pending_checkin = loaded_checkin
+                cancelled_checkin = loaded_checkin.model_copy(update={"status": "CANCELLED"})
+
         updates: dict[str, Any] = {
             "status": next_status,
             "next_checkin_due_at": None,
@@ -233,8 +305,31 @@ class JourneyService:
             updated_journey=updated,
             event=event,
             release_active_guard=is_active_guarded_state(journey.status),
+            expected_checkin_id=pending_checkin.checkin_id if pending_checkin else None,
+            expected_checkin_status="PENDING" if pending_checkin else None,
+            updated_checkin=cancelled_checkin,
         )
-        return JourneyResponse.from_record(saved)
+        if pending_checkin is not None and self._checkin_service is not None:
+            self._checkin_service.cleanup_checkin_schedules(pending_checkin)
+
+        summary_obj = (
+            CurrentCheckInSummary.from_record(cancelled_checkin)
+            if cancelled_checkin is not None
+            else self._hydrate_checkin_summary(saved)
+        )
+        return JourneyResponse.from_record(saved, current_checkin=summary_obj)
+
+    def _to_response(self, journey: Journey) -> JourneyResponse:
+        return JourneyResponse.from_record(
+            journey,
+            current_checkin=self._hydrate_checkin_summary(journey),
+        )
+
+    def _hydrate_checkin_summary(self, journey: Journey) -> CurrentCheckInSummary | None:
+        if not journey.current_checkin_id or self._checkins is None:
+            return None
+        record = self._checkins.get_by_id(journey.journey_id, journey.current_checkin_id)
+        return CurrentCheckInSummary.from_record(record) if record else None
 
     def _load_owned_journey(self, user_id: str, journey_id: str) -> Journey:
         journey = self._journeys.get_by_id(journey_id)

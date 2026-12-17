@@ -34,3 +34,7 @@ def test_sam_template_enforces_core_security_and_cost_settings() -> None:
     assert "JourneyEventsTable:" in content
     assert "IdempotencyRecordsTable:" in content
     assert "JourneysFunction:" in content
+    assert "CheckInsTable:" in content
+    assert "NightShieldScheduleGroup:" in content
+    assert "ReminderProcessorFunction:" in content
+    assert "DeadlineProcessorFunction:" in content

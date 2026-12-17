@@ -59,7 +59,9 @@ Globals:
         TRUSTED_CONTACTS_TABLE_NAME: !Ref TrustedContactsTable
         JOURNEYS_TABLE_NAME: !Ref JourneysTable
         JOURNEY_EVENTS_TABLE_NAME: !Ref JourneyEventsTable
+        CHECKINS_TABLE_NAME: !Ref CheckInsTable
         IDEMPOTENCY_TABLE_NAME: !Ref IdempotencyRecordsTable
+        SCHEDULER_PROVIDER: mock
         COGNITO_USER_POOL_ID: !Ref UserPool
         COGNITO_CLIENT_ID: !Ref UserPoolClient
 
@@ -146,6 +148,54 @@ Resources:
       SSESpecification:
         SSEEnabled: true
 
+  CheckInsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "nightshield-${Environment}-checkins"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: journey_id
+          AttributeType: S
+        - AttributeName: checkin_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: journey_id
+          KeyType: HASH
+        - AttributeName: checkin_id
+          KeyType: RANGE
+      SSESpecification:
+        SSEEnabled: true
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: !If [UsePitr, true, false]
+
+  NightShieldScheduleGroup:
+    Type: AWS::Scheduler::ScheduleGroup
+    Properties:
+      Name: !Sub "nightshield-${Environment}-schedules"
+
+  SchedulerExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "nightshield-${Environment}-scheduler-exec"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: scheduler.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: InvokeCheckInProcessors
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - lambda:InvokeFunction
+                Resource:
+                  - !Sub "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:nightshield-${Environment}-reminder-processor"
+                  - !Sub "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:nightshield-${Environment}-deadline-processor"
+
   TrustedContactsTable:
     Type: AWS::DynamoDB::Table
     Properties:
@@ -231,6 +281,54 @@ Resources:
         Enabled: true
       SSESpecification:
         SSEEnabled: true
+
+  CheckInsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "nightshield-${Environment}-checkins"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: journey_id
+          AttributeType: S
+        - AttributeName: checkin_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: journey_id
+          KeyType: HASH
+        - AttributeName: checkin_id
+          KeyType: RANGE
+      SSESpecification:
+        SSEEnabled: true
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: !If [UsePitr, true, false]
+
+  NightShieldScheduleGroup:
+    Type: AWS::Scheduler::ScheduleGroup
+    Properties:
+      Name: !Sub "nightshield-${Environment}-schedules"
+
+  SchedulerExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "nightshield-${Environment}-scheduler-exec"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: scheduler.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: InvokeCheckInProcessors
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - lambda:InvokeFunction
+                Resource:
+                  - !Sub "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:nightshield-${Environment}-reminder-processor"
+                  - !Sub "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:nightshield-${Environment}-deadline-processor"
 
   UserPool:
     Type: AWS::Cognito::UserPool
@@ -327,6 +425,18 @@ Resources:
     Type: AWS::Logs::LogGroup
     Properties:
       LogGroupName: !Sub "/aws/lambda/nightshield-${Environment}-journeys"
+      RetentionInDays: !Ref LogRetentionDays
+
+  ReminderProcessorLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/nightshield-${Environment}-reminder-processor"
+      RetentionInDays: !Ref LogRetentionDays
+
+  DeadlineProcessorLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/nightshield-${Environment}-deadline-processor"
       RetentionInDays: !Ref LogRetentionDays
 
   HealthLiveFunction:
@@ -460,6 +570,13 @@ Resources:
       FunctionName: !Sub "nightshield-${Environment}-journeys"
       CodeUri: ../backend
       Handler: src.handlers.journeys.journeys_handler
+      Environment:
+        Variables:
+          SCHEDULER_PROVIDER: eventbridge
+          SCHEDULER_GROUP_NAME: !Ref NightShieldScheduleGroup
+          SCHEDULER_ROLE_ARN: !GetAtt SchedulerExecutionRole.Arn
+          REMINDER_LAMBDA_ARN: !GetAtt ReminderProcessorFunction.Arn
+          DEADLINE_LAMBDA_ARN: !GetAtt DeadlineProcessorFunction.Arn
       Policies:
         - Statement:
             - Effect: Allow
@@ -479,6 +596,13 @@ Resources:
               Resource: !GetAtt JourneyEventsTable.Arn
             - Effect: Allow
               Action:
+                - dynamodb:Query
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:UpdateItem
+              Resource: !GetAtt CheckInsTable.Arn
+            - Effect: Allow
+              Action:
                 - dynamodb:GetItem
                 - dynamodb:PutItem
               Resource: !GetAtt IdempotencyRecordsTable.Arn
@@ -492,6 +616,15 @@ Resources:
                 - dynamodb:Query
                 - dynamodb:GetItem
               Resource: !GetAtt TrustedContactsTable.Arn
+            - Effect: Allow
+              Action:
+                - scheduler:CreateSchedule
+                - scheduler:DeleteSchedule
+              Resource: !Sub "arn:aws:scheduler:${AWS::Region}:${AWS::AccountId}:schedule/${NightShieldScheduleGroup}/*"
+            - Effect: Allow
+              Action:
+                - iam:PassRole
+              Resource: !GetAtt SchedulerExecutionRole.Arn
       Events:
         CreateJourney:
           Type: HttpApi
@@ -533,6 +666,14 @@ Resources:
             Method: POST
             Auth:
               Authorizer: CognitoJwtAuthorizer
+        CheckInJourney:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref NightShieldHttpApi
+            Path: /api/v1/journeys/{id}/check-ins
+            Method: POST
+            Auth:
+              Authorizer: CognitoJwtAuthorizer
         SafeArrivalJourney:
           Type: HttpApi
           Properties:
@@ -549,6 +690,48 @@ Resources:
             Method: POST
             Auth:
               Authorizer: CognitoJwtAuthorizer
+
+  ReminderProcessorFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: ReminderProcessorLogGroup
+    Properties:
+      FunctionName: !Sub "nightshield-${Environment}-reminder-processor"
+      CodeUri: ../backend
+      Handler: src.handlers.scheduler_events.reminder_handler
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+              Resource:
+                - !GetAtt JourneysTable.Arn
+                - !GetAtt CheckInsTable.Arn
+            - Effect: Allow
+              Action:
+                - dynamodb:PutItem
+              Resource: !GetAtt JourneyEventsTable.Arn
+
+  DeadlineProcessorFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: DeadlineProcessorLogGroup
+    Properties:
+      FunctionName: !Sub "nightshield-${Environment}-deadline-processor"
+      CodeUri: ../backend
+      Handler: src.handlers.scheduler_events.deadline_handler
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:UpdateItem
+              Resource:
+                - !GetAtt JourneysTable.Arn
+                - !GetAtt CheckInsTable.Arn
+            - Effect: Allow
+              Action:
+                - dynamodb:PutItem
+              Resource: !GetAtt JourneyEventsTable.Arn
 
 Outputs:
   ApiBaseUrl:
@@ -575,6 +758,12 @@ Outputs:
   IdempotencyRecordsTableName:
     Description: DynamoDB IdempotencyRecords table name
     Value: !Ref IdempotencyRecordsTable
+  CheckInsTableName:
+    Description: DynamoDB CheckIns table name
+    Value: !Ref CheckInsTable
+  ScheduleGroupName:
+    Description: EventBridge Scheduler group name
+    Value: !Ref NightShieldScheduleGroup
   AwsRegion:
     Description: Deployment AWS region
     Value: !Ref AWS::Region

@@ -1,4 +1,4 @@
-"""Lambda handler for JWT-protected /api/v1/journeys endpoints."""
+"""Lambda handler for JWT-protected /api/v1/journeys and check-in endpoints."""
 
 from __future__ import annotations
 
@@ -7,11 +7,17 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from src.integrations.eventbridge_scheduler import EventBridgeSchedulerAdapter
+from src.integrations.interfaces import SchedulerAdapter
+from src.integrations.mocks import MockSchedulerAdapter
+from src.models.checkin import ConfirmCheckInRequest
 from src.models.journey import CancelJourneyRequest, CreateJourneyRequest, JourneyEventListResponse
+from src.repositories.dynamo_checkin_repository import DynamoCheckInRepository
 from src.repositories.dynamo_contact_repository import DynamoContactRepository
 from src.repositories.dynamo_idempotency_repository import DynamoIdempotencyRepository
 from src.repositories.dynamo_journey_repository import DynamoJourneyRepository
 from src.repositories.dynamo_user_repository import DynamoUserRepository
+from src.services.checkin_service import CheckInService
 from src.services.idempotency_service import IdempotencyService, validate_idempotency_key
 from src.services.journey_service import JourneyService
 from src.shared.auth import extract_authenticated_user
@@ -22,26 +28,61 @@ from src.shared.logging import get_logger, log_event
 from src.shared.responses import error_response, extract_request_id, json_response, parse_json_body
 
 
+def _build_scheduler_adapter(settings: Settings) -> SchedulerAdapter:
+    if (
+        settings.scheduler_provider == "eventbridge"
+        and settings.scheduler_role_arn
+        and settings.reminder_lambda_arn
+        and settings.deadline_lambda_arn
+    ):
+        return EventBridgeSchedulerAdapter(
+            schedule_group_name=settings.scheduler_group_name,
+            role_arn=settings.scheduler_role_arn,
+            reminder_lambda_arn=settings.reminder_lambda_arn,
+            deadline_lambda_arn=settings.deadline_lambda_arn,
+            region=settings.aws_region,
+        )
+    return MockSchedulerAdapter()
+
+
 def build_default_journey_services(
     settings: Settings,
-) -> tuple[JourneyService, IdempotencyService]:
-    """Construct JourneyService and IdempotencyService backed by DynamoDB."""
+) -> tuple[JourneyService, CheckInService, IdempotencyService]:
+    """Construct JourneyService, CheckInService, and IdempotencyService backed by DynamoDB."""
     clock = SystemClock()
+    journey_repo = DynamoJourneyRepository(
+        journeys_table_name=settings.journeys_table_name,
+        journey_events_table_name=settings.journey_events_table_name,
+        users_table_name=settings.users_table_name,
+        checkins_table_name=settings.checkins_table_name,
+        region=settings.aws_region,
+    )
+    user_repo = DynamoUserRepository(
+        table_name=settings.users_table_name,
+        region=settings.aws_region,
+    )
+    contact_repo = DynamoContactRepository(
+        table_name=settings.trusted_contacts_table_name,
+        region=settings.aws_region,
+    )
+    checkin_repo = DynamoCheckInRepository(
+        table_name=settings.checkins_table_name,
+        region=settings.aws_region,
+    )
+    checkin_service = CheckInService(
+        journey_repository=journey_repo,
+        checkin_repository=checkin_repo,
+        user_repository=user_repo,
+        scheduler=_build_scheduler_adapter(settings),
+        clock=clock,
+        schedule_prefix=f"ns-{settings.app_env}",
+    )
     journey_service = JourneyService(
-        journey_repository=DynamoJourneyRepository(
-            journeys_table_name=settings.journeys_table_name,
-            journey_events_table_name=settings.journey_events_table_name,
-            users_table_name=settings.users_table_name,
-            region=settings.aws_region,
-        ),
-        user_repository=DynamoUserRepository(
-            table_name=settings.users_table_name,
-            region=settings.aws_region,
-        ),
-        contact_repository=DynamoContactRepository(
-            table_name=settings.trusted_contacts_table_name,
-            region=settings.aws_region,
-        ),
+        journey_repository=journey_repo,
+        user_repository=user_repo,
+        contact_repository=contact_repo,
+        checkin_repository=checkin_repo,
+        checkin_service=checkin_service,
         clock=clock,
     )
     idempotency_service = IdempotencyService(
@@ -53,7 +94,7 @@ def build_default_journey_services(
         clock=clock,
         ttl_seconds=settings.idempotency_ttl_seconds,
     )
-    return journey_service, idempotency_service
+    return journey_service, checkin_service, idempotency_service
 
 
 def _extract_method_and_path(event: dict[str, Any]) -> tuple[str, str]:
@@ -118,6 +159,7 @@ def journeys_handler(
     context: Any = None,
     *,
     journey_service: JourneyService | None = None,
+    checkin_service: CheckInService | None = None,
     idempotency_service: IdempotencyService | None = None,
     settings: Settings | None = None,
 ) -> dict[str, Any]:
@@ -133,12 +175,14 @@ def journeys_handler(
 
     try:
         auth_user = extract_authenticated_user(event, settings=resolved_settings)
-        if journey_service is None or idempotency_service is None:
-            default_journey, default_idem = build_default_journey_services(resolved_settings)
-            j_service = journey_service or default_journey
-            i_service = idempotency_service or default_idem
+        if journey_service is None or checkin_service is None or idempotency_service is None:
+            def_journey, def_checkin, def_idem = build_default_journey_services(resolved_settings)
+            j_service = journey_service or def_journey
+            c_service = checkin_service or def_checkin
+            i_service = idempotency_service or def_idem
         else:
             j_service = journey_service
+            c_service = checkin_service
             i_service = idempotency_service
 
         method, raw_path = _extract_method_and_path(event)
@@ -212,6 +256,25 @@ def journeys_handler(
                 outcome="ok",
             )
             return json_response(200, journey.model_dump(), request_id=request_id)
+
+        if method == "POST" and raw_path.endswith("/check-ins"):
+            raw_body = event.get("body")
+            payload = parse_json_body(event) if raw_body else {}
+            try:
+                confirm_req = ConfirmCheckInRequest.model_validate(payload)
+            except ValidationError as exc:
+                raise validation_error_from_pydantic("Invalid check-in payload.", exc) from exc
+
+            confirmed = c_service.confirm_checkin(auth_user.user_id, journey_id, confirm_req)
+            log_event(
+                logger,
+                logging.INFO,
+                "journeys.checkin_confirmed",
+                request_id=request_id,
+                journey_id=journey_id,
+                outcome="ok",
+            )
+            return json_response(200, confirmed.model_dump(), request_id=request_id)
 
         if method == "POST" and raw_path.endswith("/start"):
             idem_key = validate_idempotency_key(

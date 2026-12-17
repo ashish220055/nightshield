@@ -97,6 +97,17 @@ export type JourneyStatus =
   | "CANCELLED"
   | "EXPIRED";
 
+export type CheckInStatus = "PENDING" | "CONFIRMED" | "MISSED" | "CANCELLED";
+
+export interface CurrentCheckInSummary {
+  checkin_id: string;
+  sequence: number;
+  status: CheckInStatus;
+  due_at: string;
+  reminder_at: string;
+  confirmed_at: string | null;
+}
+
 export interface Journey {
   journey_id: string;
   user_id: string;
@@ -109,6 +120,7 @@ export interface Journey {
   grace_period_seconds: number;
   next_checkin_due_at: string | null;
   current_checkin_id: string | null;
+  current_checkin?: CurrentCheckInSummary | null;
   escalation_level: number;
   contact_ids: string[];
   location_sharing_enabled: boolean;
