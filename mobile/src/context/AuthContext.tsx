@@ -18,6 +18,7 @@ import {
   type SignInInput,
   type SignUpInput,
 } from "../services/authService";
+import { stopBackgroundTracking } from "../services/locationTracking";
 import { deregisterPushOnSignOut } from "../services/pushNotifications";
 
 export interface AuthContextValue {
@@ -97,6 +98,7 @@ export function AuthProvider({ children, adapter }: AuthProviderProps) {
       void (async () => {
         const refreshed = await refreshSession();
         if (!refreshed) {
+          await stopBackgroundTracking();
           await authAdapter.signOut().catch(() => undefined);
           setSession(null);
           queryClient.clear();
@@ -131,6 +133,7 @@ export function AuthProvider({ children, adapter }: AuthProviderProps) {
 
   const signOut = useCallback(async () => {
     const activeToken = session?.idToken;
+    await stopBackgroundTracking();
     if (activeToken) {
       await deregisterPushOnSignOut(activeToken);
     }

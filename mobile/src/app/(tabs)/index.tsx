@@ -12,9 +12,11 @@ import {
 } from "react-native";
 import { CheckInCountdown } from "../../components/CheckInCountdown";
 import { JourneyStatusBadge } from "../../components/JourneyStatusBadge";
+import { LocationSharingPanel } from "../../components/LocationSharingPanel";
 import { RiskIndicatorCard } from "../../components/RiskIndicatorCard";
 import { SosConfirmModal } from "../../components/SosConfirmModal";
 import { useAuth } from "../../context/AuthContext";
+import { useMobileLocationSharing } from "../../hooks/useMobileLocationSharing";
 import { ApiError } from "../../services/apiClient";
 import {
   cancelJourney,
@@ -25,6 +27,7 @@ import {
   simulateLocalDeadline,
   simulateLocalEscalation,
   triggerSos,
+  updateLocationConsent,
 } from "../../services/journeyService";
 import { syncLocalCheckInReminder } from "../../services/pushNotifications";
 import { colors, radii, spacing } from "../../theme/tokens";
@@ -132,6 +135,31 @@ export default function ActiveDashboardScreen() {
       setSosIdemKey(generateIdempotencyKey());
       invalidateAll();
     },
+  });
+
+  const consentMutation = useMutation({
+    mutationFn: (enabled: boolean) => {
+      if (!activeJourney) throw new Error("No active journey.");
+      return updateLocationConsent(token, activeJourney.journey_id, enabled);
+    },
+    onSuccess: () => {
+      invalidateAll();
+    },
+  });
+
+  const isNonTerminal =
+    activeJourney?.status === "ACTIVE" ||
+    activeJourney?.status === "OVERDUE" ||
+    activeJourney?.status === "ESCALATING";
+
+  const locationState = useMobileLocationSharing({
+    token,
+    journeyId: activeJourney?.journey_id ?? "",
+    consentEnabled: Boolean(activeJourney?.location_sharing_enabled),
+    isActive: Boolean(isNonTerminal),
+    shareExpiresAt: activeJourney?.share_expires_at ?? null,
+    onUploaded: invalidateAll,
+    onJourneyOutOfSync: invalidateAll,
   });
 
   if (journeysQuery.isLoading) {
@@ -278,6 +306,28 @@ export default function ActiveDashboardScreen() {
           </View>
 
           <RiskIndicatorCard journey={activeJourney} />
+
+          <LocationSharingPanel
+            consentEnabled={activeJourney.location_sharing_enabled}
+            isNonTerminal={Boolean(isNonTerminal)}
+            isUpdatingConsent={consentMutation.isPending}
+            consentError={
+              consentMutation.isError
+                ? consentMutation.error instanceof ApiError
+                  ? consentMutation.error.message
+                  : "Could not update location consent."
+                : null
+            }
+            effectiveMode={locationState.effectiveMode}
+            statusMessage={locationState.statusMessage}
+            lastReading={locationState.lastReading}
+            freshness={locationState.freshness}
+            onToggleConsent={(enabled) => consentMutation.mutate(enabled)}
+            onShareOnce={() => void locationState.shareOnce()}
+            onStartForeground={() => void locationState.startContinuous({ background: false })}
+            onStartBackground={() => void locationState.startContinuous({ background: true })}
+            onStopTracking={() => void locationState.stopContinuous()}
+          />
 
           <SosConfirmModal
             visible={sosModalVisible}

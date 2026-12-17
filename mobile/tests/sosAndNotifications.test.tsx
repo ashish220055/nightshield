@@ -28,6 +28,7 @@ let mockIsExpoGo = false;
 let mockTokenListener: ((tok: { data: unknown }) => void) | null = null;
 
 jest.mock("expo", () => ({
+  ...jest.requireActual("expo"),
   isRunningInExpoGo: () => mockIsExpoGo,
 }));
 

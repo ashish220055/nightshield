@@ -8,7 +8,7 @@ Travellers create journeys with check-in intervals, grace periods, and verified 
 
 ---
 
-## Current Status: Milestone 9.5 — Sub-Phase 4 (SOS & Multi-Device Android FCM Push)
+## Current Status: Milestone 9.5 — Sub-Phase 5 (Android Location Tracking & Temporary Sharing)
 
 - **Target AWS Region:** `ap-south-1` (Mumbai)
 - **Web Frontend Stack (`frontend/`):** React, TypeScript, Vite, React Router, TanStack Query, Cognito / Mock Auth, Responsive PWA

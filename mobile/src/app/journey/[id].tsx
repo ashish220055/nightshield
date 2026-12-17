@@ -12,9 +12,12 @@ import {
 } from "react-native";
 import { CheckInCountdown } from "../../components/CheckInCountdown";
 import { JourneyStatusBadge } from "../../components/JourneyStatusBadge";
+import { LocationSharingPanel } from "../../components/LocationSharingPanel";
 import { RiskIndicatorCard } from "../../components/RiskIndicatorCard";
 import { SosConfirmModal } from "../../components/SosConfirmModal";
+import { TemporarySharePanel } from "../../components/TemporarySharePanel";
 import { useAuth } from "../../context/AuthContext";
+import { useMobileLocationSharing } from "../../hooks/useMobileLocationSharing";
 import { ApiError } from "../../services/apiClient";
 import {
   cancelJourney,
@@ -27,6 +30,7 @@ import {
   markSafeArrival,
   startJourney,
   triggerSos,
+  updateLocationConsent,
 } from "../../services/journeyService";
 import { colors, radii, spacing } from "../../theme/tokens";
 
@@ -108,6 +112,32 @@ export default function JourneyDetailScreen() {
     journey?.status === "ACTIVE" ||
     journey?.status === "OVERDUE" ||
     journey?.status === "ESCALATING";
+  const isActiveOrDraft = isNonTerminal || journey?.status === "DRAFT";
+
+  const consentMutation = useMutation({
+    mutationFn: (enabled: boolean) => updateLocationConsent(token, journeyId, enabled),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["journey", journeyId] });
+      void queryClient.invalidateQueries({ queryKey: ["journey-events", journeyId] });
+      void queryClient.invalidateQueries({ queryKey: ["journeys", session?.userId] });
+    },
+  });
+
+  const invalidateDetail = () => {
+    void queryClient.invalidateQueries({ queryKey: ["journey", journeyId] });
+    void queryClient.invalidateQueries({ queryKey: ["journey-events", journeyId] });
+    void queryClient.invalidateQueries({ queryKey: ["journeys", session?.userId] });
+  };
+
+  const locationState = useMobileLocationSharing({
+    token,
+    journeyId,
+    consentEnabled: Boolean(journey?.location_sharing_enabled),
+    isActive: Boolean(isNonTerminal),
+    shareExpiresAt: journey?.share_expires_at ?? null,
+    onUploaded: invalidateDetail,
+    onJourneyOutOfSync: invalidateDetail,
+  });
 
   return (
     <ScrollView
@@ -214,6 +244,35 @@ export default function JourneyDetailScreen() {
           </View>
 
           <RiskIndicatorCard journey={journey} />
+
+          <LocationSharingPanel
+            consentEnabled={journey.location_sharing_enabled}
+            isNonTerminal={Boolean(isNonTerminal)}
+            isUpdatingConsent={consentMutation.isPending}
+            consentError={
+              consentMutation.isError
+                ? consentMutation.error instanceof ApiError
+                  ? consentMutation.error.message
+                  : "Could not update location consent."
+                : null
+            }
+            effectiveMode={locationState.effectiveMode}
+            statusMessage={locationState.statusMessage}
+            lastReading={locationState.lastReading}
+            freshness={locationState.freshness}
+            onToggleConsent={(enabled) => consentMutation.mutate(enabled)}
+            onShareOnce={() => void locationState.shareOnce()}
+            onStartForeground={() => void locationState.startContinuous({ background: false })}
+            onStartBackground={() => void locationState.startContinuous({ background: true })}
+            onStopTracking={() => void locationState.stopContinuous()}
+          />
+
+          <TemporarySharePanel
+            token={token}
+            journeyId={journey.journey_id}
+            isActiveOrDraft={Boolean(isActiveOrDraft)}
+            consentEnabled={journey.location_sharing_enabled}
+          />
 
           <SosConfirmModal
             visible={sosModalVisible}

@@ -1,4 +1,5 @@
 import "react-native-get-random-values";
+import "../services/locationTracking";
 import { useEffect } from "react";
 import { AppState, type AppStateStatus, Platform } from "react-native";
 import NetInfo from "@react-native-community/netinfo";
