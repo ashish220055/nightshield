@@ -6,6 +6,7 @@ from typing import Protocol
 
 from src.models.checkin import CheckIn
 from src.models.contact import TrustedContact
+from src.models.device import DeviceTokenRecord
 from src.models.idempotency import IdempotencyRecord
 from src.models.journey import Journey, JourneyEvent
 from src.models.location import LocationPoint
@@ -240,4 +241,28 @@ class ShareRepository(Protocol):
 
     def touch_last_accessed(self, token_hash: str, *, accessed_at: str) -> None:
         """Best-effort update of last_accessed_at."""
+        ...
+
+
+class DeviceTokenRepository(Protocol):
+    """Persistence contract for multi-device Android push tokens."""
+
+    def upsert_device(self, record: DeviceTokenRecord) -> DeviceTokenRecord:
+        """Create or update a user's registered push device record."""
+        ...
+
+    def get_device(self, user_id: str, device_id: str) -> DeviceTokenRecord | None:
+        """Fetch a device registration by (user_id, device_id)."""
+        ...
+
+    def list_by_user(self, user_id: str) -> list[DeviceTokenRecord]:
+        """List all device registrations for user_id."""
+        ...
+
+    def disable_device(self, user_id: str, device_id: str, *, updated_at: str) -> None:
+        """Disable a device endpoint after invalid/expired token feedback."""
+        ...
+
+    def delete_device(self, user_id: str, device_id: str) -> bool:
+        """Delete a device registration on user logout/deregistration."""
         ...

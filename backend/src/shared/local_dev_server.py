@@ -20,6 +20,7 @@ from src.handlers.me import get_me_handler
 from src.handlers.public_shares import public_share_handler
 from src.integrations.mocks import (
     MockContactVerificationAdapter,
+    MockMobilePushAdapter,
     MockNotificationProvider,
     MockOutboxQueueAdapter,
     MockSchedulerAdapter,
@@ -27,6 +28,7 @@ from src.integrations.mocks import (
 from src.models.checkin import ScheduledEventPayload
 from src.repositories.memory_checkin_repository import InMemoryCheckInRepository
 from src.repositories.memory_contact_repository import InMemoryContactRepository
+from src.repositories.memory_device_repository import InMemoryDeviceTokenRepository
 from src.repositories.memory_idempotency_repository import InMemoryIdempotencyRepository
 from src.repositories.memory_journey_repository import InMemoryJourneyRepository
 from src.repositories.memory_location_repository import InMemoryLocationRepository
@@ -35,6 +37,7 @@ from src.repositories.memory_share_repository import InMemoryShareRepository
 from src.repositories.memory_user_repository import InMemoryUserRepository
 from src.services.checkin_service import CheckInService
 from src.services.contact_service import ContactService
+from src.services.device_service import DeviceService
 from src.services.escalation_service import EscalationService
 from src.services.idempotency_service import IdempotencyService
 from src.services.journey_service import JourneyService
@@ -59,12 +62,19 @@ _LOCAL_CHECKIN_REPOSITORY = InMemoryCheckInRepository(journey_repository=_LOCAL_
 _LOCAL_OUTBOX_REPOSITORY = InMemoryNotificationOutboxRepository()
 _LOCAL_LOCATION_REPOSITORY = InMemoryLocationRepository(clock=_LOCAL_CLOCK)
 _LOCAL_SHARE_REPOSITORY = InMemoryShareRepository()
+_LOCAL_DEVICE_REPOSITORY = InMemoryDeviceTokenRepository()
 _LOCAL_IDEMPOTENCY_REPOSITORY = InMemoryIdempotencyRepository(clock=_LOCAL_CLOCK)
 _LOCAL_VERIFICATION_ADAPTER = MockContactVerificationAdapter()
 _LOCAL_SCHEDULER_ADAPTER = MockSchedulerAdapter()
 _LOCAL_NOTIFICATION_PROVIDER = MockNotificationProvider()
 _LOCAL_OUTBOX_QUEUE = MockOutboxQueueAdapter()
+_LOCAL_PUSH_ADAPTER = MockMobilePushAdapter()
 _LOCAL_USER_SERVICE = UserService(repository=_LOCAL_USER_REPOSITORY, clock=_LOCAL_CLOCK)
+_LOCAL_DEVICE_SERVICE = DeviceService(
+    device_repository=_LOCAL_DEVICE_REPOSITORY,
+    push_adapter=_LOCAL_PUSH_ADAPTER,
+    clock=_LOCAL_CLOCK,
+)
 _LOCAL_CONTACT_SERVICE = ContactService(
     contact_repository=_LOCAL_CONTACT_REPOSITORY,
     user_repository=_LOCAL_USER_REPOSITORY,
@@ -86,6 +96,7 @@ _LOCAL_CHECKIN_SERVICE = CheckInService(
     user_repository=_LOCAL_USER_REPOSITORY,
     scheduler=_LOCAL_SCHEDULER_ADAPTER,
     notification_service=_LOCAL_NOTIFICATION_SERVICE,
+    device_service=_LOCAL_DEVICE_SERVICE,
     clock=_LOCAL_CLOCK,
 )
 _LOCAL_JOURNEY_SERVICE = JourneyService(
@@ -122,6 +133,7 @@ _JOURNEY_SUB_PATTERN = re.compile(
 _JOURNEY_SHARE_ITEM_PATTERN = re.compile(r"^/api/v1/journeys/([^/]+)/shares/([^/]+)$")
 _PUBLIC_SHARE_PATTERN = re.compile(r"^/api/v1/public/shares/([^/]+)$")
 _JOURNEY_ITEM_PATTERN = re.compile(r"^/api/v1/journeys/([^/]+)$")
+_ME_DEVICE_ITEM_PATTERN = re.compile(r"^/api/v1/me/devices/([^/]+)$")
 
 
 def _local_settings() -> Settings:
@@ -136,6 +148,7 @@ def _local_me_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         event,
         context,
         service=_LOCAL_USER_SERVICE,
+        device_service=_LOCAL_DEVICE_SERVICE,
         settings=_local_settings(),
     )
 
@@ -207,6 +220,7 @@ def _local_simulate_escalation_handler(event: dict[str, Any], context: Any) -> d
         esc_service = EscalationService(
             journey_repository=_LOCAL_JOURNEY_REPOSITORY,
             notification_service=sim_notif,
+            device_service=_LOCAL_DEVICE_SERVICE,
             scheduler=_LOCAL_SCHEDULER_ADAPTER,
             clock=sim_clock,
             policy=EscalationPolicy(max_escalation_level=settings.max_escalation_level),
@@ -267,6 +281,7 @@ def _local_simulate_deadline_handler(event: dict[str, Any], context: Any) -> dic
             checkin_repository=_LOCAL_CHECKIN_REPOSITORY,
             user_repository=_LOCAL_USER_REPOSITORY,
             scheduler=_LOCAL_SCHEDULER_ADAPTER,
+            device_service=_LOCAL_DEVICE_SERVICE,
             clock=sim_clock,
         )
         result = sim_service.process_deadline_event(
@@ -303,18 +318,34 @@ def _local_mock_verifications_handler(event: dict[str, Any], context: Any) -> di
     }
 
 
+def _local_mock_pushes_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
+    del event, context
+    pushes = [
+        {
+            "endpoint_arn": item.endpoint_arn,
+            "title": item.title,
+            "body": item.body,
+            "data": item.data,
+        }
+        for item in _LOCAL_PUSH_ADAPTER.sent_pushes[-20:]
+    ]
+    return json_response(200, {"items": pushes})
+
+
 def _resolve_route(method: str, path: str) -> tuple[HandlerFn | None, dict[str, str]]:
     static_routes: dict[tuple[str, str], HandlerFn] = {
         ("GET", "/api/v1/health/live"): live_handler,
         ("GET", "/api/v1/health/ready"): ready_handler,
         ("GET", "/api/v1/me"): _local_me_handler,
         ("PATCH", "/api/v1/me"): _local_me_handler,
+        ("POST", "/api/v1/me/devices"): _local_me_handler,
         ("GET", "/api/v1/contacts"): _local_contacts_handler,
         ("POST", "/api/v1/contacts"): _local_contacts_handler,
         ("GET", "/api/v1/journeys"): _local_journeys_handler,
         ("POST", "/api/v1/journeys"): _local_journeys_handler,
         ("GET", "/api/v1/dev/mock-verifications"): _local_mock_verifications_handler,
         ("GET", "/api/v1/dev/mock-notifications"): _local_mock_notifications_handler,
+        ("GET", "/api/v1/dev/mock-pushes"): _local_mock_pushes_handler,
         ("POST", "/api/v1/dev/simulate-deadline"): _local_simulate_deadline_handler,
         ("POST", "/api/v1/dev/simulate-escalation"): _local_simulate_escalation_handler,
     }
@@ -362,6 +393,9 @@ def _resolve_route(method: str, path: str) -> tuple[HandlerFn | None, dict[str, 
         item_match = _CONTACT_ITEM_PATTERN.match(path)
         if item_match:
             return _local_contacts_handler, {"id": item_match.group(1)}
+        device_match = _ME_DEVICE_ITEM_PATTERN.match(path)
+        if device_match:
+            return _local_me_handler, {"deviceId": device_match.group(1)}
 
     return None, {}
 

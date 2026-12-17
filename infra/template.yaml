@@ -35,6 +35,10 @@ Parameters:
     Default: "false"
     AllowedValues: ["true", "false"]
     Description: Explicit safety switch to enable real SMS dispatch.
+  SnsFcmPlatformApplicationArn:
+    Type: String
+    Default: ""
+    Description: Optional AWS SNS Platform Application ARN for Android FCM remote push delivery.
 
 Conditions:
   UsePitr: !Equals [!Ref EnablePitr, "true"]
@@ -63,7 +67,9 @@ Globals:
         OUTBOX_TABLE_NAME: !Ref NotificationOutboxTable
         SHARE_LINKS_TABLE_NAME: !Ref ShareLinksTable
         JOURNEY_LOCATIONS_TABLE_NAME: !Ref JourneyLocationsTable
+        DEVICE_TOKENS_TABLE_NAME: !Ref DeviceTokensTable
         IDEMPOTENCY_TABLE_NAME: !Ref IdempotencyRecordsTable
+        SNS_FCM_PLATFORM_APP_ARN: !Ref SnsFcmPlatformApplicationArn
         MAX_ESCALATION_LEVEL: "3"
         MAX_NOTIFICATION_ATTEMPTS: "3"
         SCHEDULER_PROVIDER: mock
@@ -406,6 +412,26 @@ Resources:
       LogGroupName: !Sub "/aws/lambda/nightshield-${Environment}-health-ready"
       RetentionInDays: !Ref LogRetentionDays
 
+  DeviceTokensTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "nightshield-${Environment}-device-tokens"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: user_id
+          AttributeType: S
+        - AttributeName: device_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: user_id
+          KeyType: HASH
+        - AttributeName: device_id
+          KeyType: RANGE
+      SSESpecification:
+        SSEEnabled: true
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: !If [UsePitr, true, false]
+
   MeLogGroup:
     Type: AWS::Logs::LogGroup
     Properties:
@@ -505,6 +531,23 @@ Resources:
                 - dynamodb:PutItem
                 - dynamodb:UpdateItem
               Resource: !GetAtt UsersTable.Arn
+            - Effect: Allow
+              Action:
+                - dynamodb:Query
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:UpdateItem
+                - dynamodb:DeleteItem
+              Resource: !GetAtt DeviceTokensTable.Arn
+            - Effect: Allow
+              Action:
+                - sns:CreatePlatformEndpoint
+                - sns:GetEndpointAttributes
+                - sns:SetEndpointAttributes
+                - sns:DeleteEndpoint
+              Resource:
+                - !Sub "arn:aws:sns:${AWS::Region}:${AWS::AccountId}:app/GCM/*"
+                - !Sub "arn:aws:sns:${AWS::Region}:${AWS::AccountId}:endpoint/GCM/*"
       Events:
         GetMe:
           Type: HttpApi
@@ -520,6 +563,22 @@ Resources:
             ApiId: !Ref NightShieldHttpApi
             Path: /api/v1/me
             Method: PATCH
+            Auth:
+              Authorizer: CognitoJwtAuthorizer
+        RegisterDevice:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref NightShieldHttpApi
+            Path: /api/v1/me/devices
+            Method: POST
+            Auth:
+              Authorizer: CognitoJwtAuthorizer
+        DeleteDevice:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref NightShieldHttpApi
+            Path: /api/v1/me/devices/{deviceId}
+            Method: DELETE
             Auth:
               Authorizer: CognitoJwtAuthorizer
 
@@ -629,6 +688,15 @@ Resources:
               Action:
                 - sqs:SendMessage
               Resource: !GetAtt NotificationDispatchQueue.Arn
+            - Effect: Allow
+              Action:
+                - dynamodb:Query
+                - dynamodb:UpdateItem
+              Resource: !GetAtt DeviceTokensTable.Arn
+            - Effect: Allow
+              Action:
+                - sns:Publish
+              Resource: !Sub "arn:aws:sns:${AWS::Region}:${AWS::AccountId}:endpoint/GCM/*"
             - Effect: Allow
               Action:
                 - dynamodb:GetItem
@@ -810,6 +878,15 @@ Resources:
               Action:
                 - dynamodb:PutItem
               Resource: !GetAtt JourneyEventsTable.Arn
+            - Effect: Allow
+              Action:
+                - dynamodb:Query
+                - dynamodb:UpdateItem
+              Resource: !GetAtt DeviceTokensTable.Arn
+            - Effect: Allow
+              Action:
+                - sns:Publish
+              Resource: !Sub "arn:aws:sns:${AWS::Region}:${AWS::AccountId}:endpoint/GCM/*"
 
   DeadlineProcessorFunction:
     Type: AWS::Serverless::Function
@@ -845,6 +922,15 @@ Resources:
               Action:
                 - sqs:SendMessage
               Resource: !GetAtt NotificationDispatchQueue.Arn
+            - Effect: Allow
+              Action:
+                - dynamodb:Query
+                - dynamodb:UpdateItem
+              Resource: !GetAtt DeviceTokensTable.Arn
+            - Effect: Allow
+              Action:
+                - sns:Publish
+              Resource: !Sub "arn:aws:sns:${AWS::Region}:${AWS::AccountId}:endpoint/GCM/*"
             - Effect: Allow
               Action:
                 - scheduler:CreateSchedule
@@ -912,6 +998,15 @@ Resources:
               Resource: !GetAtt NotificationDispatchQueue.Arn
             - Effect: Allow
               Action:
+                - dynamodb:Query
+                - dynamodb:UpdateItem
+              Resource: !GetAtt DeviceTokensTable.Arn
+            - Effect: Allow
+              Action:
+                - sns:Publish
+              Resource: !Sub "arn:aws:sns:${AWS::Region}:${AWS::AccountId}:endpoint/GCM/*"
+            - Effect: Allow
+              Action:
                 - scheduler:CreateSchedule
                 - scheduler:DeleteSchedule
               Resource: !Sub "arn:aws:scheduler:${AWS::Region}:${AWS::AccountId}:schedule/${NightShieldScheduleGroup}/*"
@@ -945,6 +1040,15 @@ Resources:
               Action:
                 - dynamodb:PutItem
               Resource: !GetAtt JourneyEventsTable.Arn
+            - Effect: Allow
+              Action:
+                - dynamodb:Query
+                - dynamodb:UpdateItem
+              Resource: !GetAtt DeviceTokensTable.Arn
+            - Effect: Allow
+              Action:
+                - sns:Publish
+              Resource: !Sub "arn:aws:sns:${AWS::Region}:${AWS::AccountId}:endpoint/GCM/*"
             - Effect: Allow
               Action:
                 - sns:Publish
@@ -1232,6 +1336,9 @@ Outputs:
   JourneyLocationsTableName:
     Description: DynamoDB JourneyLocations table name
     Value: !Ref JourneyLocationsTable
+  DeviceTokensTableName:
+    Description: DynamoDB DeviceTokens table name
+    Value: !Ref DeviceTokensTable
   AwsRegion:
     Description: Deployment AWS region
     Value: !Ref AWS::Region

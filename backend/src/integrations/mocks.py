@@ -8,6 +8,7 @@ from uuid import uuid4
 from src.integrations.interfaces import (
     NotificationDispatchRequest,
     NotificationDispatchResult,
+    PushSendResult,
     ScheduledEventRequest,
 )
 from src.models.health import DependencyCheck
@@ -159,5 +160,78 @@ class MockOutboxQueueAdapter:
                 "Mock outbox queue adapter ready."
                 if self.healthy
                 else "Mock outbox queue adapter degraded."
+            ),
+        )
+
+
+@dataclass(frozen=True)
+class RecordedMobilePush:
+    """In-memory mobile push notification recorded during tests/local dev."""
+
+    endpoint_arn: str
+    title: str
+    body: str
+    data: dict[str, str]
+
+
+class MockMobilePushAdapter:
+    """In-memory Android push adapter that never calls external FCM or SNS."""
+
+    def __init__(self, *, healthy: bool = True, fail_disabled: bool = False) -> None:
+        self.healthy = healthy
+        self.fail_disabled = fail_disabled
+        self.endpoints: dict[str, str] = {}
+        self.sent_pushes: list[RecordedMobilePush] = []
+        self.deleted_endpoints: list[str] = []
+
+    def register_endpoint(
+        self,
+        *,
+        fcm_token: str,
+        user_id: str,
+        device_id: str,
+    ) -> str:
+        endpoint_arn = (
+            f"arn:aws:sns:ap-south-1:000000000000:endpoint/GCM/mock/{user_id}/{device_id}"
+        )
+        self.endpoints[endpoint_arn] = fcm_token
+        return endpoint_arn
+
+    def delete_endpoint(self, endpoint_arn: str) -> None:
+        self.endpoints.pop(endpoint_arn, None)
+        self.deleted_endpoints.append(endpoint_arn)
+
+    def send_push(
+        self,
+        *,
+        endpoint_arn: str,
+        title: str,
+        body: str,
+        data: dict[str, str],
+    ) -> PushSendResult:
+        if self.fail_disabled:
+            return PushSendResult(
+                delivered=False,
+                disable_endpoint=True,
+                error_code="ENDPOINT_DISABLED",
+            )
+        self.sent_pushes.append(
+            RecordedMobilePush(
+                endpoint_arn=endpoint_arn,
+                title=title,
+                body=body,
+                data=dict(data),
+            )
+        )
+        return PushSendResult(delivered=True, message_id=f"mock-fcm-{uuid4()}")
+
+    def health_check(self) -> DependencyCheck:
+        return DependencyCheck(
+            name="mobile_push",
+            status="ok" if self.healthy else "degraded",
+            detail=(
+                "Mock mobile push adapter ready."
+                if self.healthy
+                else "Mock mobile push adapter degraded."
             ),
         )

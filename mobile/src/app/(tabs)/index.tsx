@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -13,6 +13,7 @@ import {
 import { CheckInCountdown } from "../../components/CheckInCountdown";
 import { JourneyStatusBadge } from "../../components/JourneyStatusBadge";
 import { RiskIndicatorCard } from "../../components/RiskIndicatorCard";
+import { SosConfirmModal } from "../../components/SosConfirmModal";
 import { useAuth } from "../../context/AuthContext";
 import { ApiError } from "../../services/apiClient";
 import {
@@ -23,7 +24,9 @@ import {
   markSafeArrival,
   simulateLocalDeadline,
   simulateLocalEscalation,
+  triggerSos,
 } from "../../services/journeyService";
+import { syncLocalCheckInReminder } from "../../services/pushNotifications";
 import { colors, radii, spacing } from "../../theme/tokens";
 
 export default function ActiveDashboardScreen() {
@@ -31,6 +34,8 @@ export default function ActiveDashboardScreen() {
   const queryClient = useQueryClient();
   const token = session?.idToken ?? "";
   const [actionIdemKey, setActionIdemKey] = useState(generateIdempotencyKey);
+  const [sosModalVisible, setSosModalVisible] = useState(false);
+  const [sosIdemKey, setSosIdemKey] = useState(generateIdempotencyKey);
 
   const journeysQuery = useQuery({
     queryKey: ["journeys", session?.userId],
@@ -49,6 +54,16 @@ export default function ActiveDashboardScreen() {
   const activeJourney = journeys.find(
     (j) => j.status === "ACTIVE" || j.status === "OVERDUE" || j.status === "ESCALATING",
   );
+
+  useEffect(() => {
+    void syncLocalCheckInReminder(activeJourney ?? null);
+  }, [
+    activeJourney,
+    activeJourney?.journey_id,
+    activeJourney?.status,
+    activeJourney?.current_checkin?.checkin_id,
+    activeJourney?.current_checkin?.status,
+  ]);
 
   const invalidateAll = () => {
     void queryClient.invalidateQueries({ queryKey: ["journeys", session?.userId] });
@@ -99,6 +114,23 @@ export default function ActiveDashboardScreen() {
         // State may have changed from the Web app; immediately sync latest server state.
         invalidateAll();
       }
+    },
+  });
+
+  const sosMutation = useMutation({
+    mutationFn: (note: string) => {
+      if (!activeJourney) throw new Error("No active journey.");
+      return triggerSos(
+        token,
+        activeJourney.journey_id,
+        { confirmed: true, note: note || undefined },
+        sosIdemKey,
+      );
+    },
+    onSuccess: () => {
+      setSosModalVisible(false);
+      setSosIdemKey(generateIdempotencyKey());
+      invalidateAll();
     },
   });
 
@@ -190,6 +222,21 @@ export default function ActiveDashboardScreen() {
                 </Pressable>
               </View>
 
+              {(activeJourney.status === "ACTIVE" || activeJourney.status === "OVERDUE") && (
+                <Pressable
+                  style={[styles.sosButton, actionMutation.isPending && styles.disabled]}
+                  disabled={actionMutation.isPending}
+                  onPress={() => {
+                    setSosIdemKey(generateIdempotencyKey());
+                    sosMutation.reset();
+                    setSosModalVisible(true);
+                  }}
+                  accessibilityRole="button"
+                >
+                  <Text style={styles.sosButtonText}>Trigger SOS</Text>
+                </Pressable>
+              )}
+
               {authMode === "mock" && activeJourney.status === "ACTIVE" && (
                 <Pressable
                   style={styles.secondaryButton}
@@ -231,6 +278,22 @@ export default function ActiveDashboardScreen() {
           </View>
 
           <RiskIndicatorCard journey={activeJourney} />
+
+          <SosConfirmModal
+            visible={sosModalVisible}
+            isSubmitting={sosMutation.isPending}
+            errorMessage={
+              sosMutation.isError
+                ? sosMutation.error instanceof ApiError
+                  ? sosMutation.error.message
+                  : "Failed to trigger SOS."
+                : null
+            }
+            destinationLabel={activeJourney.destination_label}
+            contactCount={activeJourney.contact_ids.length}
+            onConfirm={(note) => sosMutation.mutate(note)}
+            onClose={() => setSosModalVisible(false)}
+          />
         </>
       ) : (
         <View style={styles.card}>
@@ -331,6 +394,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
   },
   secondaryButtonText: { color: colors.textPrimary, fontSize: 14, fontWeight: "600" },
+  sosButton: {
+    backgroundColor: colors.dangerStrong,
+    borderColor: colors.danger,
+    borderWidth: 1,
+    borderRadius: radii.sm,
+    minHeight: 50,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  sosButtonText: { color: colors.textPrimary, fontSize: 16, fontWeight: "800" },
   linkButton: { paddingVertical: 6 },
   linkText: { color: colors.accent, fontSize: 14, fontWeight: "600" },
   disabled: { opacity: 0.6 },

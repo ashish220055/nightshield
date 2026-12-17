@@ -12,6 +12,7 @@ import {
 } from "react-native";
 import { useAuth } from "../../context/AuthContext";
 import { ApiError } from "../../services/apiClient";
+import { requestAndRegisterPushDevice } from "../../services/pushNotifications";
 import { fetchMe, updateMe } from "../../services/userService";
 import { colors, radii, spacing } from "../../theme/tokens";
 
@@ -29,6 +30,7 @@ export default function AccountScreen() {
   const [draftDisplayName, setDraftDisplayName] = useState<string | null>(null);
   const [draftTimezone, setDraftTimezone] = useState<string | null>(null);
   const [statusNote, setStatusNote] = useState<string | null>(null);
+  const [pushStatus, setPushStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const displayName = draftDisplayName ?? meQuery.data?.display_name ?? "";
@@ -153,11 +155,24 @@ export default function AccountScreen() {
       </View>
 
       <View style={styles.card}>
-        <Text style={styles.sectionTitle}>Push Devices</Text>
+        <Text style={styles.sectionTitle}>Push Devices (Android FCM via AWS SNS)</Text>
         <Text style={styles.muted}>
-          Multi-device Android FCM push registration and deregistration will be activated in
-          Sub-Phase 4.
+          Registers this installation for remote check-in reminders, overdue notices, and
+          escalation alerts across multiple devices per account.
         </Text>
+        {pushStatus && <Text style={styles.accent}>{pushStatus}</Text>}
+        <Pressable
+          style={[styles.button, busy && styles.buttonDisabled]}
+          disabled={busy || !token}
+          onPress={() => {
+            setBusy(true);
+            void requestAndRegisterPushDevice(token)
+              .then((res) => setPushStatus(res.message))
+              .finally(() => setBusy(false));
+          }}
+        >
+          <Text style={styles.buttonText}>Register / Refresh Push Token</Text>
+        </Pressable>
       </View>
     </ScrollView>
   );

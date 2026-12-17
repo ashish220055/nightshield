@@ -14,6 +14,7 @@ from src.models.checkin import ScheduledEventPayload
 from src.models.journey import Journey, JourneyEvent
 from src.repositories.interfaces import JourneyRepository
 from src.services.checkin_service import make_schedule_name
+from src.services.device_service import DeviceService
 from src.services.notification_service import NotificationService
 from src.shared.clock import Clock, SystemClock, format_utc_iso
 from src.shared.errors import ConflictError
@@ -32,6 +33,7 @@ class EscalationService:
         *,
         journey_repository: JourneyRepository,
         notification_service: NotificationService,
+        device_service: DeviceService | None = None,
         scheduler: SchedulerAdapter | None = None,
         clock: Clock | None = None,
         policy: EscalationPolicy | None = None,
@@ -39,6 +41,7 @@ class EscalationService:
     ) -> None:
         self._journeys = journey_repository
         self._notifications = notification_service
+        self._devices = device_service
         self._scheduler = scheduler
         self._clock = clock or SystemClock()
         self._policy = policy or EscalationPolicy()
@@ -163,6 +166,20 @@ class EscalationService:
             delay_seconds=self._policy.step_interval_seconds,
             now=now,
         )
+        if self._devices is not None:
+            self._devices.notify_user_devices(
+                saved.user_id,
+                title="NightShield Escalation Started",
+                body=(
+                    f"Verified contacts were sent stage {next_level} check-in notice for "
+                    f"{saved.destination_label}."
+                ),
+                data={
+                    "type": "ESCALATION_STARTED",
+                    "journey_id": saved.journey_id,
+                    "escalation_level": str(next_level),
+                },
+            )
 
         return {
             "processed": True,

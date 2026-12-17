@@ -18,6 +18,7 @@ import {
   type SignInInput,
   type SignUpInput,
 } from "../services/authService";
+import { deregisterPushOnSignOut } from "../services/pushNotifications";
 
 export interface AuthContextValue {
   session: AuthSession | null;
@@ -129,11 +130,15 @@ export function AuthProvider({ children, adapter }: AuthProviderProps) {
   );
 
   const signOut = useCallback(async () => {
+    const activeToken = session?.idToken;
+    if (activeToken) {
+      await deregisterPushOnSignOut(activeToken);
+    }
     await authAdapter.signOut();
     setSession(null);
     setSessionExpiredNotice(null);
     queryClient.clear();
-  }, [authAdapter, queryClient]);
+  }, [authAdapter, queryClient, session?.idToken]);
 
   const value = useMemo<AuthContextValue>(
     () => ({

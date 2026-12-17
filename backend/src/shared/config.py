@@ -37,6 +37,7 @@ class Settings(BaseSettings):
     outbox_table_name: str = "nightshield-local-notification-outbox"
     share_links_table_name: str = "nightshield-local-share-links"
     journey_locations_table_name: str = "nightshield-local-journey-locations"
+    device_tokens_table_name: str = "nightshield-local-device-tokens"
     idempotency_table_name: str = "nightshield-local-idempotency"
     scheduler_provider: Literal["mock", "eventbridge"] = "mock"
     scheduler_group_name: str = "nightshield-local-schedules"
@@ -45,6 +46,7 @@ class Settings(BaseSettings):
     deadline_lambda_arn: str = ""
     escalation_lambda_arn: str = ""
     outbox_queue_url: str = ""
+    sns_fcm_platform_app_arn: str = ""
     cognito_user_pool_id: str = ""
     cognito_client_id: str = ""
 

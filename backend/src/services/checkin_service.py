@@ -18,6 +18,7 @@ from src.models.checkin import (
 )
 from src.models.journey import Journey, JourneyEvent, JourneyResponse
 from src.repositories.interfaces import CheckInRepository, JourneyRepository, UserRepository
+from src.services.device_service import DeviceService
 from src.services.notification_service import NotificationService
 from src.shared.clock import Clock, SystemClock, format_utc_iso
 from src.shared.errors import ConflictError, NotFoundError
@@ -45,6 +46,7 @@ class CheckInService:
         user_repository: UserRepository | None = None,
         scheduler: SchedulerAdapter | None = None,
         notification_service: NotificationService | None = None,
+        device_service: DeviceService | None = None,
         on_overdue_callback: Callable[[Journey, datetime], None] | None = None,
         clock: Clock | None = None,
         schedule_prefix: str = "ns",
@@ -54,6 +56,7 @@ class CheckInService:
         self._users = user_repository
         self._scheduler = scheduler
         self._notifications = notification_service
+        self._devices = device_service
         self._on_overdue = on_overdue_callback
         self._clock = clock or SystemClock()
         self._schedule_prefix = schedule_prefix
@@ -292,6 +295,17 @@ class CheckInService:
             occurred_at=now_iso,
         )
         self._journeys.append_event(event)
+        if self._devices is not None:
+            self._devices.notify_user_devices(
+                journey.user_id,
+                title="NightShield Check-In Reminder",
+                body=f"Check-in coming due for your trip to {journey.destination_label}.",
+                data={
+                    "type": "CHECKIN_REMINDER",
+                    "journey_id": journey.journey_id,
+                    "checkin_id": payload.checkin_id,
+                },
+            )
         return {"processed": True, "stale_ignored": False}
 
     def process_deadline_event(self, payload: ScheduledEventPayload) -> dict[str, Any]:
@@ -354,6 +368,20 @@ class CheckInService:
 
         if self._on_overdue is not None:
             self._on_overdue(saved, now)
+        if self._devices is not None:
+            self._devices.notify_user_devices(
+                saved.user_id,
+                title="NightShield Check-In Overdue",
+                body=(
+                    f"You missed a check-in for your trip to {saved.destination_label}. "
+                    "Please check in or mark safe arrival."
+                ),
+                data={
+                    "type": "JOURNEY_OVERDUE",
+                    "journey_id": saved.journey_id,
+                    "checkin_id": checkin.checkin_id,
+                },
+            )
 
         return {
             "processed": True,

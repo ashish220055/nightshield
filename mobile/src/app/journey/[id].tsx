@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocalSearchParams } from "expo-router";
+import { useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -12,17 +13,20 @@ import {
 import { CheckInCountdown } from "../../components/CheckInCountdown";
 import { JourneyStatusBadge } from "../../components/JourneyStatusBadge";
 import { RiskIndicatorCard } from "../../components/RiskIndicatorCard";
+import { SosConfirmModal } from "../../components/SosConfirmModal";
 import { useAuth } from "../../context/AuthContext";
 import { ApiError } from "../../services/apiClient";
 import {
   cancelJourney,
   confirmCheckIn,
   fetchMockNotifications,
+  generateIdempotencyKey,
   getJourney,
   listJourneyEvents,
   listJourneyNotifications,
   markSafeArrival,
   startJourney,
+  triggerSos,
 } from "../../services/journeyService";
 import { colors, radii, spacing } from "../../theme/tokens";
 
@@ -32,6 +36,8 @@ export default function JourneyDetailScreen() {
   const { session, authMode } = useAuth();
   const queryClient = useQueryClient();
   const token = session?.idToken ?? "";
+  const [sosModalVisible, setSosModalVisible] = useState(false);
+  const [sosIdemKey, setSosIdemKey] = useState(generateIdempotencyKey);
 
   const journeyQuery = useQuery({
     queryKey: ["journey", journeyId],
@@ -70,6 +76,20 @@ export default function JourneyDetailScreen() {
       return cancelJourney(token, journeyId);
     },
     onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["journey", journeyId] });
+      void queryClient.invalidateQueries({ queryKey: ["journey-events", journeyId] });
+      void queryClient.invalidateQueries({ queryKey: ["journey-notifications", journeyId] });
+      void queryClient.invalidateQueries({ queryKey: ["mock-notifications", journeyId] });
+      void queryClient.invalidateQueries({ queryKey: ["journeys", session?.userId] });
+    },
+  });
+
+  const sosMutation = useMutation({
+    mutationFn: (note: string) =>
+      triggerSos(token, journeyId, { confirmed: true, note: note || undefined }, sosIdemKey),
+    onSuccess: () => {
+      setSosModalVisible(false);
+      setSosIdemKey(generateIdempotencyKey());
       void queryClient.invalidateQueries({ queryKey: ["journey", journeyId] });
       void queryClient.invalidateQueries({ queryKey: ["journey-events", journeyId] });
       void queryClient.invalidateQueries({ queryKey: ["journey-notifications", journeyId] });
@@ -177,10 +197,39 @@ export default function JourneyDetailScreen() {
                   </Text>
                 </Pressable>
               )}
+              {(journey.status === "ACTIVE" || journey.status === "OVERDUE") && (
+                <Pressable
+                  style={styles.sosButton}
+                  disabled={actionMutation.isPending}
+                  onPress={() => {
+                    setSosIdemKey(generateIdempotencyKey());
+                    sosMutation.reset();
+                    setSosModalVisible(true);
+                  }}
+                >
+                  <Text style={styles.sosButtonText}>Trigger SOS</Text>
+                </Pressable>
+              )}
             </View>
           </View>
 
           <RiskIndicatorCard journey={journey} />
+
+          <SosConfirmModal
+            visible={sosModalVisible}
+            isSubmitting={sosMutation.isPending}
+            errorMessage={
+              sosMutation.isError
+                ? sosMutation.error instanceof ApiError
+                  ? sosMutation.error.message
+                  : "Failed to trigger SOS."
+                : null
+            }
+            destinationLabel={journey.destination_label}
+            contactCount={journey.contact_ids.length}
+            onConfirm={(note) => sosMutation.mutate(note)}
+            onClose={() => setSosModalVisible(false)}
+          />
         </>
       )}
 
@@ -269,6 +318,17 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   secondaryButtonText: { color: colors.textPrimary, fontWeight: "600", fontSize: 14 },
+  sosButton: {
+    backgroundColor: colors.dangerStrong,
+    borderColor: colors.danger,
+    borderWidth: 1,
+    borderRadius: radii.sm,
+    paddingHorizontal: 14,
+    minHeight: 44,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  sosButtonText: { color: colors.textPrimary, fontWeight: "800", fontSize: 14 },
   listItem: {
     borderTopColor: colors.border,
     borderTopWidth: 1,

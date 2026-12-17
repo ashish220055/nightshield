@@ -44,6 +44,16 @@ class ScheduledEventRequest:
     event_type: str
 
 
+@dataclass(frozen=True)
+class PushSendResult:
+    """Outcome returned by MobilePushAdapter.send_push."""
+
+    delivered: bool
+    message_id: str | None = None
+    disable_endpoint: bool = False
+    error_code: str | None = None
+
+
 class HealthCheckable(Protocol):
     """Optional readiness check implemented by integration adapters."""
 
@@ -108,4 +118,37 @@ class OutboxQueueAdapter(Protocol):
 
     def health_check(self) -> DependencyCheck:
         """Report adapter readiness."""
+        ...
+
+
+class MobilePushAdapter(Protocol):
+    """Adapter for Android remote FCM push via AWS SNS Platform Application."""
+
+    def register_endpoint(
+        self,
+        *,
+        fcm_token: str,
+        user_id: str,
+        device_id: str,
+    ) -> str:
+        """Create or refresh a platform endpoint ARN for an FCM device token."""
+        ...
+
+    def delete_endpoint(self, endpoint_arn: str) -> None:
+        """Delete or retire an SNS platform endpoint ARN best-effort."""
+        ...
+
+    def send_push(
+        self,
+        *,
+        endpoint_arn: str,
+        title: str,
+        body: str,
+        data: dict[str, str],
+    ) -> PushSendResult:
+        """Deliver an FCM push notification to a registered endpoint ARN."""
+        ...
+
+    def health_check(self) -> DependencyCheck:
+        """Report push adapter readiness."""
         ...

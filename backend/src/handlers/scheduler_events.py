@@ -7,16 +7,23 @@ from typing import Any
 
 from src.domain.escalation_policy import EscalationPolicy
 from src.integrations.eventbridge_scheduler import EventBridgeSchedulerAdapter
-from src.integrations.interfaces import OutboxQueueAdapter, SchedulerAdapter
-from src.integrations.mocks import MockOutboxQueueAdapter, MockSchedulerAdapter
+from src.integrations.interfaces import MobilePushAdapter, OutboxQueueAdapter, SchedulerAdapter
+from src.integrations.mocks import (
+    MockMobilePushAdapter,
+    MockOutboxQueueAdapter,
+    MockSchedulerAdapter,
+)
+from src.integrations.sns_push_adapter import SnsMobilePushAdapter
 from src.integrations.sqs_queue import SqsOutboxQueueAdapter
 from src.models.checkin import ScheduledEventPayload
 from src.repositories.dynamo_checkin_repository import DynamoCheckInRepository
 from src.repositories.dynamo_contact_repository import DynamoContactRepository
+from src.repositories.dynamo_device_repository import DynamoDeviceTokenRepository
 from src.repositories.dynamo_journey_repository import DynamoJourneyRepository
 from src.repositories.dynamo_outbox_repository import DynamoNotificationOutboxRepository
 from src.repositories.dynamo_user_repository import DynamoUserRepository
 from src.services.checkin_service import CheckInService
+from src.services.device_service import DeviceService
 from src.services.escalation_service import EscalationService
 from src.services.notification_service import NotificationService
 from src.shared.clock import SystemClock
@@ -50,6 +57,15 @@ def _build_queue_adapter(settings: Settings) -> OutboxQueueAdapter:
     return MockOutboxQueueAdapter()
 
 
+def _build_push_adapter(settings: Settings) -> MobilePushAdapter:
+    if settings.sns_fcm_platform_app_arn:
+        return SnsMobilePushAdapter(
+            platform_application_arn=settings.sns_fcm_platform_app_arn,
+            region=settings.aws_region,
+        )
+    return MockMobilePushAdapter()
+
+
 def build_default_scheduler_services(
     settings: Settings,
 ) -> tuple[CheckInService, EscalationService]:
@@ -78,6 +94,14 @@ def build_default_scheduler_services(
         table_name=settings.outbox_table_name,
         region=settings.aws_region,
     )
+    device_service = DeviceService(
+        device_repository=DynamoDeviceTokenRepository(
+            table_name=settings.device_tokens_table_name,
+            region=settings.aws_region,
+        ),
+        push_adapter=_build_push_adapter(settings),
+        clock=clock,
+    )
     scheduler = _build_scheduler_adapter(settings)
     notification_service = NotificationService(
         outbox_repository=outbox_repo,
@@ -91,6 +115,7 @@ def build_default_scheduler_services(
     escalation_service = EscalationService(
         journey_repository=journey_repo,
         notification_service=notification_service,
+        device_service=device_service,
         scheduler=scheduler,
         clock=clock,
         policy=EscalationPolicy(max_escalation_level=settings.max_escalation_level),
@@ -102,6 +127,7 @@ def build_default_scheduler_services(
         user_repository=user_repo,
         scheduler=scheduler,
         notification_service=notification_service,
+        device_service=device_service,
         on_overdue_callback=lambda journey, now: escalation_service.schedule_escalation_step(
             journey,
             delay_seconds=journey.grace_period_seconds,
