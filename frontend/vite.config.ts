@@ -44,5 +44,12 @@ export default defineConfig({
     environment: "jsdom",
     globals: true,
     setupFiles: "./tests/setup.ts",
+    env: {
+      VITE_API_BASE_URL: "",
+      VITE_AUTH_MODE: "mock",
+      VITE_AWS_REGION: "ap-southeast-2",
+      VITE_COGNITO_USER_POOL_ID: "",
+      VITE_COGNITO_CLIENT_ID: "",
+    },
   },
 });
