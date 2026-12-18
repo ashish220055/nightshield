@@ -111,8 +111,8 @@
   - `requestTwoStageLocationPermissions()` requests *"While using the app"* first, then *"Allow all the time"* only when background tracking is chosen.
   - Foreground interval + single-shot sharing works in both Expo Go and EAS builds once permitted.
   - `NIGHTSHIELD_BACKGROUND_LOCATION_TASK` (`startLocationUpdatesAsync` with Android foreground-service notification + `killServiceOnDestroy: true`) runs in EAS builds, rate-limits client uploads (`15s`), and auto-stops immediately on HTTP `401`/`403`/`409`, consent toggle OFF, share expiry, sign-out, or terminal journey transitions. Never calls `hasStartedLocationUpdatesAsync` in Expo Go.
-- **EAS Build Profiles (`eas.json`):** `development` (`developmentClient: true`, `apk`), `preview` (`apk`), `production` (`app-bundle`). Permissions declared in `app.config.ts` (`ACCESS_BACKGROUND_LOCATION`, `FOREGROUND_SERVICE_LOCATION`, `POST_NOTIFICATIONS`, conditional `./google-services.json`).
-- **Status:** Verified via `6` Jest suites (`21` tests), Android Metro bundling, and **physical Android device (`A015`, Android 16) in Expo Go**. **Physical EAS Dev Build testing for FCM and background GPS service has not been run yet.**
+- **EAS Build Profiles (`eas.json`):** `development` (`developmentClient: true`, `apk` — requires `expo-dev-client` to be installed when needed), `preview` (`distribution: "internal"`, `apk`, wired via `build.preview.env` to the live `nightshield-dev` API Gateway & Cognito pool in `ap-southeast-2`), `production` (`app-bundle`). Permissions declared in `app.config.ts` (`ACCESS_BACKGROUND_LOCATION`, `FOREGROUND_SERVICE_LOCATION`, `POST_NOTIFICATIONS`, conditional `./google-services.json`).
+- **Status:** Verified via `6` Jest suites (`21` tests), `npx expo-doctor` (`20/20` checks), Android Metro bundling, **physical Android device (`A015`, Android 16) in Expo Go**, and **EAS Cloud Build `--profile preview`** (`@ashishgoyal/nightshield`, `extra.eas.projectId: 9777de66-c6bf-4f8d-b7d5-c0e584e74d78`, build `464edb2b-c342-4276-a989-28440711498f`, `FINISHED` APK). Fixed `npm ci` peer conflict on EAS by aligning `react-dom@19.3.0` with `react@19.3.0` in `mobile/package.json` & `mobile/package-lock.json`. **Installed and verified live on `A015` over wireless ADB against `nightshield-dev` (`ap-southeast-2`):** Cognito `SecureStore` session persistence across `am force-stop`, `Save Profile`, `Refresh Session`, graceful push-unavailable banner without crashes, Contacts `POST`/`GET`/`DELETE`, and Journeys verified-contact gate. **Next:** Firebase `google-services.json` + FCM v1 Service Account JSON + AWS SNS Platform App (`SnsFcmPlatformApplicationArn`) for full remote push notifications (`ContactsFunction` kept strict).
 
 ---
 
@@ -127,22 +127,23 @@
 - **Observability:** 6 CloudWatch Alarms (`NotificationDLQVisibleAlarm`, `OutboxBacklogAgeAlarm`, `NotificationFailuresAlarm`, `HttpApi5xxAlarm`, `DeadlineProcessorErrorsAlarm`, `DeadlineProcessorLatencyAlarm`) + `NightShieldOperationsDashboard`.
 - **Parameters:** `Environment` (`dev`), `AllowedOrigin` (`http://localhost:5173`), `LogRetentionDays` (`14`), `EnablePitr` (`false`), `NotificationProvider` (`mock`), `EnableRealSms` (`false`), `SnsFcmPlatformApplicationArn` (`""`).
 
-### Live AWS Account / Project & Deployment Status (Verified Read-Only)
-1. **No CloudFormation stack is deployed.** Live `aws cloudformation list-stacks --profile nightshield` returned:
-   `An error occurred (OptInRequired) when calling the ListStacks operation: The AWS Access Key Id needs a subscription for the service` in **both** `ap-south-1` and `ap-southeast-2`.
-2. **AWS Plan State (`aws freetier get-account-plan-state --profile nightshield`):**
+### Live AWS Account / Project & Deployment Status (Verified)
+1. **Stack `nightshield-dev` is `CREATE_COMPLETE` in `ap-southeast-2`:**
+   - Deployed via `sam deploy --config-file samconfig.toml --region ap-southeast-2 --profile nightshield` (`CAPABILITY_NAMED_IAM`, `NotificationProvider=mock`, `EnableRealSms=false`, `LogRetentionDays=14`, `EnablePitr=false`, `SnsFcmPlatformApplicationArn=""`).
+   - Verified outputs: `ApiBaseUrl=https://4nsaehlr93.execute-api.ap-southeast-2.amazonaws.com`, `CognitoUserPoolId=ap-southeast-2_BUVPuBOXi`, `CognitoUserPoolClientId=7tig7i2kruumijj027mrgq90oj`, `ScheduleGroupName=nightshield-dev-schedules`, 10 DynamoDB tables, SQS queue + DLQ.
+   - Live smoke checks verified: `GET /api/v1/health/live` (`200`), `GET /api/v1/health/ready` (`200`, `nightshield-dev-users ACTIVE`), unauthenticated `GET /api/v1/me` (`401`), `GET /api/v1/public/shares/<missing>` (`404`), plus authenticated Cognito `USER_PASSWORD_AUTH` -> `/api/v1/me` (`GET`/`PATCH`), `/api/v1/contacts` (`POST`/`GET`/`DELETE`), and `/api/v1/journeys` (`GET`).
+2. **AWS Plan & Budget State (`aws freetier get-account-plan-state --profile nightshield`):**
    - `accountId`: `680745851258`
-   - `accountPlanType`: `"FREE"`
-   - `accountPlanStatus`: **`"NOT_STARTED"`**
-   - `accountPlanRemainingCredits`: `$100.00 USD` (expires `2027-06-18`)
+   - `accountPlanType`: `"FREE"`, `accountPlanStatus`: **`"ACTIVE"`** (enabled after UPI AutoPay verification)
+   - `accountPlanRemainingCredits`: **`$160.00 USD`** (expires `2027-06-18`)
+   - **Budget:** `NightShield-Monthly-Budget` (`$5.00 USD/month`, actual `$0.00 USD`, `HEALTHY`, alerts at `50%`/`80%`/`100%`).
    - Experience: **New AWS experience** (browser `aws login` session; governed by managed SCPs/RCPs documented in `AGENTS.md`).
 3. **Region Alignment (`ap-southeast-2`):**
-   - The active AWS project (`[profile nightshield]` in `~/.aws/config`, `infra/samconfig.toml`, and `AGENTS.md`) is assigned to **`ap-southeast-2` (Sydney)**.
-   - `.github/workflows/deploy.yml`, `infra/samconfig.toml.example`, `backend/.env.example`, `frontend/.env.example`, `README.md`, and docs (`deployment_and_verification.md`, `android_setup.md`, `aws_assumptions_and_costs.md`, `runbook.md`) have now been aligned to **`ap-southeast-2`** (with `backend/.env.example` restored to `APP_ENV=local` so `ALLOW_LOCAL_AUTH_BYPASS=true` passes `Settings.validate_guardrails()`).
+   - Project, SAM config, GitHub workflows, `.env` / `.env.example`, and docs are aligned to **`ap-southeast-2`**.
+   - Local untracked `frontend/.env` and `mobile/.env` are wired to `nightshield-dev`; `frontend/vite.config.ts` isolates `vitest` defaults via `test.env`.
 4. **Local SAM & GitHub Actions Context:**
-   - `aws-cli/2.44.3` and `SAM CLI, version 1.175.0` are installed on this Windows host. `infra/.aws-sam/` exists locally from a `sam build` run.
-   - `.github/workflows/ci.yml` runs on push/PR to `main`. `.github/workflows/deploy.yml` uses `aws-actions/configure-aws-credentials@v4` with GitHub OIDC (`AWS_DEPLOY_ROLE_ARN`), which is **not usable without creating an IAM OIDC provider** (blocked by Free plan / avoided because the user will not upgrade to Paid solely for OIDC). Manual `sam deploy --profile nightshield` is the intended path once account subscription/`NOT_STARTED` state is resolved.
-   - `install.ps1` (AWS CLI Windows installer script) sits untracked in repo root.
+   - `aws-cli/2.44.3`, `SAM CLI, version 1.175.0`, `eas-cli/28.5.0`, and `adb.exe` are installed on this Windows host.
+   - `.github/workflows/ci.yml` runs on push/PR to `main`. `.github/workflows/deploy.yml` uses `aws-actions/configure-aws-credentials@v4` with GitHub OIDC (`AWS_DEPLOY_ROLE_ARN`), which remains gated on IAM OIDC setup; manual `sam deploy --profile nightshield` is used on Free Plan.
 
 ---
 
@@ -150,49 +151,39 @@
 
 | Problem | Current Status | Likely Cause | Next Action |
 | :--- | :--- | :--- | :--- |
-| **`OptInRequired` / `SubscriptionRequiredException` / Plan `NOT_STARTED` blocks AWS APIs** | Still observed on `list-stacks` and `dynamodb list-tables` (`2026-12-18`) | Project (`680745851258`) shows `accountPlanType: "FREE"`, `accountPlanStatus: "NOT_STARTED"` — AWS service subscription provisioning/billing verification is not yet active even after initial settings click | Check AWS Console / AWS Settings ([settings.aws.com](https://settings.aws.com/)) billing/plan activation status (or payment/phone verification) until `list-stacks --region ap-southeast-2 --profile nightshield` succeeds |
-| **AWS Region alignment (`ap-south-1` vs `ap-southeast-2`)** | Resolved in deployment configs & docs; historical M0 architecture note remains | Project is provisioned in `ap-southeast-2`; configs, workflows, `.env.example` & guides updated to `ap-southeast-2` | Use `--region ap-southeast-2` on all `aws`/`sam` commands |
-| **GitHub OIDC (`deploy.yml`) unusable without Paid features** | Blocked | Creating IAM OIDC Identity Provider for GitHub Actions appears gated on Paid tier upgrade | Do not upgrade plan solely for OIDC; use manual `sam deploy --profile nightshield --region ap-southeast-2` |
-| **Missing `--profile nightshield` in bare CLI / SAM calls** | Recurring user friction | `~/.aws/config` defines `[profile nightshield]` with no `[default]` profile | Always pass `--profile nightshield` to `aws`/`sam` commands, or set `$env:AWS_PROFILE="nightshield"` in PowerShell |
-| **IDE terminal stale `PATH`** | Intermittently recurs across open Electron sessions | Antigravity IDE snapshots `PATH` at startup prior to `aws`/`sam` install | Refresh `$env:Path` in PowerShell or invoke full `aws.exe` path / reopen IDE |
-| **AWS Console access under new AWS experience** | Managed IAM / Settings split | Billing/team/spend limits live at `settings.aws.com`; actual AWS resources view via AWS Management Console; `FREE` plan limits certain services | Verify Free Tier service availability (`api-gateway`, `cognito-idp`, `dynamodb`, `lambda`, `scheduler`, `sqs`, `sns`, `cloudwatch`) before deploying |
-| **Firebase FCM & `google-services.json` unconfigured** | Pending | No Firebase project created yet; `mobile/google-services.json` absent; `SnsFcmPlatformApplicationArn` is `""` | Create Firebase Android app (`com.nightshield.app`), download `mobile/google-services.json`, generate FCM v1 key, create SNS Platform Application in `ap-southeast-2` |
-| **EAS Android Dev Build & native tests not yet run** | Pending | Physical testing ran only inside Expo Go (`SDK 58`); remote FCM & `startLocationUpdatesAsync` require an EAS APK | Run `npx eas-cli build -p android --profile development` (or `preview`), install APK via `adb install`, verify real FCM push & background foreground-service GPS on `A015` |
-| **Uncommitted local workspace modifications** | Present in working tree | User/local edits to `.gitignore`, `backend/.env.example` (`APP_ENV=dev`), `mobile/package.json` (`react: 19.3.0`), `mobile/package-lock.json`, untracked `install.ps1`, plus gitignored `infra/samconfig.toml` and `infra/.aws-sam/` | Inspect diffs before committing; do not silently revert `mobile/package.json`, `samconfig.toml`, or `.gitignore` |
+| **`OptInRequired` / Plan `NOT_STARTED` blocker** | **Resolved** (`2026-12-18`) | Free Plan became `ACTIVE` after UPI AutoPay; `nightshield-dev` deployed in `ap-southeast-2` | Keep monitoring `NightShield-Monthly-Budget` (`$5` limit, `$0` spent) |
+| **Live `dev` contact OTP verification (`MockContactVerificationAdapter`)** | Active constraint on deployed `dev` stack | `ContactsFunction` uses `MockContactVerificationAdapter` without returning/sending OTPs; `POST /journeys` requires a `VERIFIED` contact | Decide whether to add an explicit `dev`-only contact verification helper or keep strict real verification |
+| **AWS Region alignment (`ap-south-1` vs `ap-southeast-2`)** | Resolved | Project is provisioned in `ap-southeast-2`; configs, workflows, `.env` & docs updated | Always pass `--region ap-southeast-2` |
+| **GitHub OIDC (`deploy.yml`) unusable without Paid features** | Blocked | Creating IAM OIDC Identity Provider for GitHub Actions appears gated on Paid tier upgrade | Use manual `sam deploy --profile nightshield --region ap-southeast-2` |
+| **Missing `--profile nightshield` in bare CLI / SAM calls** | Recurring user friction | `~/.aws/config` defines `[profile nightshield]` with no `[default]` profile | Always pass `--profile nightshield` or set `$env:AWS_PROFILE="nightshield"` |
+| **Firebase FCM & `google-services.json` unconfigured** | Deferred (after Preview APK) | No Firebase project created yet; `mobile/google-services.json` absent; `SnsFcmPlatformApplicationArn` is `""` | Preview APK safely falls back without crashing; later create Firebase app (`com.nightshield.app`), add `google-services.json`, and configure AWS SNS `GCM` |
+| **Preview APK build & physical-device verification** | **Verified baseline flows on `A015`** (`464edb2b-c342-4276-a989-28440711498f`) | Force-stop Cognito `SecureStore` persistence, Account `Save Profile` / `Refresh Session`, graceful FCM fallback, Contacts Add/Remove, and Journeys contact gate verified over wireless ADB | Complete **Firebase + AWS SNS FCM** setup, rebuild APK with `mobile/google-services.json`, and test remote push delivery |
+| **`--profile development` missing `expo-dev-client`** | Documented | `mobile/package.json` omits `expo-dev-client` (only needed for `--profile development`, not `--profile preview`) | Run `npx expo install expo-dev-client` before future `--profile development` builds |
 
 ---
 
 ## G. Exact Next Steps (Prioritized Checklist)
 
-### 1. Immediate Next Actions (Before Touching Cloud)
-- [ ] **Inspect Git & working tree:** Verify whether `backend/.env.example` (`APP_ENV=dev`), `.gitignore`, `mobile/package.json`, and `install.ps1` should be kept, reverted (`APP_ENV=local` in `.env.example`!), or committed cleanly (ask user first).
-- [ ] **Re-run all local test suites** cleanly (`pytest`, `vitest`, `jest`, `cfn-lint`) to establish current baseline after uncommitted changes.
-- [ ] **Confirm Region & AWS plan activation with user:** Ask user to complete free-plan onboarding in AWS Settings ([settings.aws.com](https://settings.aws.com/)) so `accountPlanStatus` moves off `NOT_STARTED`, and confirm aligning docs/configs from `ap-south-1` to `ap-southeast-2`.
+### 1. Immediate Next Actions (Firebase FCM + AWS SNS Platform Application)
+- [x] **Standalone Preview APK Verification (`A015`):** Verified Cognito `SecureStore` session persistence across `am force-stop`, `Save Profile`, `Refresh Session`, graceful push-unavailable banner (no crash), Contacts `POST`/`GET`/`DELETE`, and Journeys verified-contact gate on live `nightshield-dev`.
+- [ ] **Configure Firebase:** Create/select Firebase project, register Android app `com.nightshield.app`, download `mobile/google-services.json` (gitignored), and generate a Firebase Service Account JSON key (FCM HTTP v1).
+- [ ] **Create AWS SNS Platform Application (`GCM`) in `ap-southeast-2`:** Upload FCM v1 key via AWS SNS (`aws sns create-platform-application --profile nightshield`), update `SnsFcmPlatformApplicationArn` in `infra/samconfig.toml`, and redeploy `nightshield-dev`.
+- [ ] **Rebuild APK & Test Remote Push on `A015`:** Rebuild Android APK via EAS with `mobile/google-services.json` present, install via `adb install`, and verify `POST /api/v1/me/devices` + live SNS -> FCM delivery + `DELETE /api/v1/me/devices/{deviceId}` on Sign Out.
 
-### 2. AWS Account Activation & SAM Deployment (`ap-southeast-2`)
-- [ ] **Verify AWS subscription readiness:**
-  - Command: `aws freetier get-account-plan-state --profile nightshield` & `aws cloudformation list-stacks --region ap-southeast-2 --profile nightshield` (must return `StackSummaries: []` instead of `OptInRequired`).
-- [ ] **Set AWS Billing Budget / Spend Guardrail:** Create a USD 5 monthly budget alert in AWS Billing Console.
-- [ ] **Validate, Build & Deploy SAM Stack:**
-  - Files: `infra/template.yaml`, `infra/samconfig.toml`
-  - Dependency: Valid `nightshield` AWS login session (valid 12h; re-run `aws login --profile nightshield` if expired) + Free Tier plan active.
-  - Commands: `sam validate --template-file infra/template.yaml --region ap-southeast-2`, `sam build --template-file infra/template.yaml`, `sam deploy --config-file infra/samconfig.toml --profile nightshield --region ap-southeast-2`.
-  - Verify: `aws cloudformation describe-stacks --stack-name nightshield-dev --region ap-southeast-2 --profile nightshield` shows `CREATE_COMPLETE` and prints `ApiBaseUrl`, `CognitoUserPoolId`, `CognitoUserPoolClientId`, etc.
+### 2. AWS Account Activation & SAM Deployment (`ap-southeast-2`) — COMPLETED FOR `nightshield-dev`
+- [x] Verified Free Plan `ACTIVE` (`$160.0 USD` credits) and `$5.0 USD` budget (`HEALTHY`).
+- [x] Deployed `nightshield-dev` via SAM CLI (`CAPABILITY_NAMED_IAM`) and verified live health/auth/CRUD smoke checks.
 
-### 3. Firebase FCM + AWS SNS Setup
+### 3. Firebase FCM + AWS SNS Setup (Deferred Until After Preview APK)
 - [ ] **Configure Firebase:** Register `com.nightshield.app` in Firebase Console, download `mobile/google-services.json` (gitignored), generate FCM v1 Service Account JSON key.
 - [ ] **Create SNS Platform App in `ap-southeast-2`:** Upload FCM v1 key in AWS SNS → Mobile Push (`GCM`), obtain `SnsFcmPlatformApplicationArn`.
 - [ ] **Update SAM parameter:** Update `infra/samconfig.toml` with `SnsFcmPlatformApplicationArn=<ARN>` and redeploy stack (`sam deploy --profile nightshield`).
-- [ ] **Verify:** Register a test device token or inspect CloudFormation parameter update.
 
-### 4. Android EAS Development Build & Real-Device Verification
-- [ ] **Configure `mobile/.env`** with deployed `ApiBaseUrl`, `CognitoUserPoolId`, `CognitoUserPoolClientId`, `EXPO_PUBLIC_AUTH_MODE=cognito`.
-- [ ] **Build APK:** In `mobile/`, run `npx eas-cli build -p android --profile development` (or `preview`) once `google-services.json` exists.
-- [ ] **Install & Verify on `A015` (via USB/wireless ADB):**
-  - `adb install <downloaded>.apk`
-  - Verify Cognito SRP sign-up/sign-in/refresh + `SecureStore`.
+### 4. Android EAS Development Build (`expo-dev-client`) & Full FCM Verification (Deferred Until Step 3)
+- [ ] **Install `expo-dev-client` in `mobile/`:** Run `npx expo install expo-dev-client` if building `--profile development` (or rebuild `--profile preview` with `mobile/google-services.json` present).
+- [ ] **Verify on Android Device (`adb install`):**
   - Verify `POST /api/v1/me/devices` stores device in `DeviceTokensTable` and delivers real **FCM remote push** (`CHECKIN_REMINDER` / `JOURNEY_OVERDUE` / `ESCALATION_STARTED`) via SNS when backgrounded/locked.
-  - Verify OS **foreground-service background location** (`startLocationUpdatesAsync`) uploads `ANDROID` points to `JourneyLocationsTable`, stops automatically when consent is revoked from Web or journey marks `SAFE`/`CANCELLED`, and verify Web ↔ Android journey state sync against the live AWS API.
+  - Verify `DELETE /api/v1/me/devices/{deviceId}` cleanup on sign-out.
 
 ### 5. Web PWA Staging & Production Verification
 - [ ] **Wire `frontend/.env`** with deployed `VITE_API_BASE_URL`, `VITE_AUTH_MODE=cognito`, `VITE_AWS_REGION=ap-southeast-2`, `VITE_COGNITO_USER_POOL_ID`, `VITE_COGNITO_CLIENT_ID`.

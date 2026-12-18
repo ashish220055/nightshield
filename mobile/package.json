@@ -16,7 +16,8 @@
     "expo-secure-store": "~58.0.4",
     "expo-status-bar": "~58.0.6",
     "expo-task-manager": "~58.0.16",
-    "react": "^19.3.1",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
     "react-native": "0.88.2",
     "react-native-get-random-values": "^2.1.0",
     "react-native-safe-area-context": "~5.11.1",
@@ -44,7 +45,9 @@
   },
   "jest": {
     "preset": "jest-expo",
-    "setupFilesAfterEnv": ["<rootDir>/tests/jestSetup.ts"],
+    "setupFilesAfterEnv": [
+      "<rootDir>/tests/jestSetup.ts"
+    ],
     "transformIgnorePatterns": [
       "node_modules/(?!((jest-)?react-native|@react-native(-community)?)|expo(nent)?|@expo(nent)?/.*|@expo-google-fonts/.*|react-navigation|@react-navigation/.*|@sentry/react-native|native-base|react-native-svg|@tanstack/react-query|amazon-cognito-identity-js)"
     ]

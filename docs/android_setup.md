@@ -4,18 +4,21 @@ NightShield's Android application lives in `mobile/` (Expo SDK 58, React Native,
 
 ---
 
-## 1. Runtime Capability Matrix (Expo Go vs EAS Development Build)
+## 1. Runtime Capability Matrix (Expo Go vs Preview APK vs Dev Build + FCM)
 
-| Feature | Expo Go (Android) | EAS Android Development / Preview Build |
-| --- | --- | --- |
-| Cognito / Mock Auth + `SecureStore` | Supported | Supported |
-| Active Journey, Check-In countdown, Contacts OTP, SOS modal | Supported | Supported |
-| Web ↔ Android journey state sync | Supported | Supported |
-| Temporary Share Links + native Android Share Sheet | Supported | Supported |
-| Local check-in fallback reminders (`expo-notifications`) | Supported | Supported |
-| Foreground single-point & in-app location sharing | Supported | Supported |
-| Remote **FCM Push Notifications** via AWS SNS | **Skipped cleanly** (removed from Expo Go in SDK 53+) | **Full support** (requires `google-services.json` + SNS Platform App) |
-| **Background Foreground-Service Location** (`expo-task-manager`) | **Falls back to foreground-only** | **Full support** |
+| Feature | Expo Go (Android) | EAS Preview APK (`--profile preview`, no `google-services.json`) | EAS Dev / Preview APK + Firebase (`google-services.json`) |
+| --- | --- | --- | --- |
+| Cognito / Mock Auth + `SecureStore` | Supported | Supported (baked from `eas.json` `preview.env`) | Supported |
+| Active Journey, Check-In countdown, Contacts, SOS modal | Supported | Supported | Supported |
+| Web ↔ Android journey state sync | Supported | Supported | Supported |
+| Temporary Share Links + native Android Share Sheet | Supported | Supported | Supported |
+| Local check-in fallback reminders (`expo-notifications`) | Supported | Supported | Supported |
+| Foreground single-point & in-app location sharing | Supported | Supported | Supported |
+| **Background Foreground-Service Location** (`expo-task-manager`) | **Falls back to foreground-only** | **Full support** | **Full support** |
+| Live Metro JS reload & native dev debugging | Supported | **Disabled** (release-like standalone JS bundle; requires `--profile development` + `expo-dev-client`) | Supported with `--profile development` + `expo-dev-client` |
+| Remote **FCM Push Notifications** via AWS SNS | **Skipped cleanly** (removed from Expo Go in SDK 53+) | **Gracefully unavailable** (no crash; Account shows fallback status) | **Full support** (requires `mobile/google-services.json` + Firebase FCM v1 key + AWS SNS `SnsFcmPlatformApplicationArn`) |
+
+> **Preview APK Note:** While `SnsFcmPlatformApplicationArn` and `mobile/google-services.json` are deferred, the existing FCM code in `mobile/src/services/pushNotifications.ts` and `PushLifecycleBridge` remains intact and safely catches missing Firebase configuration at runtime without blocking app startup or local check-in reminders.
 
 ---
 
@@ -82,20 +85,21 @@ Remote push notifications (`CHECKIN_REMINDER`, `JOURNEY_OVERDUE`, `ESCALATION_ST
 - `production` (`buildType: "app-bundle"`): Play Store AAB.
 
 ### Build & Install Commands
-1. Configure `mobile/.env` (or EAS secrets) for deployed AWS Cognito + API Gateway:
+1. Configure `mobile/.env` for local runs, and ensure `mobile/eas.json` (`build.preview.env`) points to your deployed AWS Cognito + API Gateway (`https://4nsaehlr93.execute-api.ap-southeast-2.amazonaws.com`) so EAS Cloud Build does not fall back to `127.0.0.1` (`mobile/.env` is gitignored):
    ```env
-   EXPO_PUBLIC_API_BASE_URL=https://<api-id>.execute-api.ap-southeast-2.amazonaws.com
-   EXPO_PUBLIC_PUBLIC_WEB_URL=https://<your-web-domain>
+   EXPO_PUBLIC_API_BASE_URL=https://4nsaehlr93.execute-api.ap-southeast-2.amazonaws.com
+   EXPO_PUBLIC_PUBLIC_WEB_URL=http://localhost:5173
    EXPO_PUBLIC_AUTH_MODE=cognito
-   EXPO_PUBLIC_COGNITO_USER_POOL_ID=ap-southeast-2_XXXXXXXXX
-   EXPO_PUBLIC_COGNITO_CLIENT_ID=<cognito-app-client-id>
+   EXPO_PUBLIC_COGNITO_USER_POOL_ID=ap-southeast-2_BUVPuBOXi
+   EXPO_PUBLIC_COGNITO_CLIENT_ID=7tig7i2kruumijj027mrgq90oj
    ```
-2. Log into Expo EAS and build the APK from `mobile/`:
+2. Log into Expo EAS, link the EAS project ID (first build only), and build the standalone APK from `mobile/`:
    ```powershell
    npx eas-cli login
-   npx eas-cli build -p android --profile development
+   npx eas-cli init
+   npx eas-cli build -p android --profile preview
    ```
-   *(Or use `--profile preview` for a standalone QA APK without Metro dependency.)*
+   *(Use `--profile development` later once `expo-dev-client` and `mobile/google-services.json` are added for live Metro debugging and full remote FCM verification.)*
 3. Download the built `.apk` and install it directly onto your ADB-connected Android device:
    ```powershell
    adb install path\to\nightshield.apk
@@ -113,7 +117,14 @@ Remote push notifications (`CHECKIN_REMINDER`, `JOURNEY_OVERDUE`, `ESCALATION_ST
 - [x] Opt-in location consent toggle (`PATCH /api/v1/journeys/{id}/location-consent`), temporary share link creation, and instant **Revoke Link**.
 - [x] Clean Android bottom tab icons, **OfflineBanner**, and Web ↔ Android live state reconciliation.
 
-### Pending Physical EAS Development Build Verification (Post-AWS Deploy in M10)
+### Verified on Physical Android Device (`A015`, Android 16) in EAS Preview APK (`com.nightshield.app` v`0.1.0`)
+- [x] **EAS Build (`464edb2b-c342-4276-a989-28440711498f`)** installed cleanly via `com.nightshield.app` (`targetSdk=36`, `ap-southeast-2` Cognito + API Gateway baked via `eas.json` `preview.env`).
+- [x] **Cognito + `SecureStore` persistence:** Force-stopping (`am force-stop`) and relaunching stayed signed in automatically to **Active** tab (`Auth Mode: COGNITO (SecureStore)`).
+- [x] **Account Tab (`PATCH /api/v1/me` & session check):** **Save Profile** returned `Profile saved.`; **Refresh Session** returned `Session verified (...)`.
+- [x] **Graceful FCM Fallback without `google-services.json`:** Tapping **Register / Refresh Push Token** rendered `Push registration unavailable: Unable to get Firebase Messaging instance...` with zero crashes in `logcat`.
+- [x] **Trusted Contacts CRUD (`POST`/`GET`/`DELETE /api/v1/contacts`):** Added `PENDING` contact via **Add & Send OTP**, confirmed **Journeys** tab gates creation until verified (`Add and verify at least one trusted contact before creating a journey.`), and deleted test contact via **Remove Contact**.
+
+### Pending Verification (After Firebase FCM + AWS SNS Setup & Dev OTP)
 - [ ] Real **FCM remote push delivery** through `DeviceTokensTable` + `SnsFcmPlatformApplicationArn` when overdue/escalated.
 - [ ] Multi-device registration (`POST /api/v1/me/devices`), token rotation, and automatic endpoint cleanup (`DELETE /api/v1/me/devices/{deviceId}`).
-- [ ] Android OS foreground-service background location (`startLocationUpdatesAsync`) during screen lock / app backgrounding and automatic stop on consent revocation from Web.
+- [ ] Live AWS end-to-end **Journey -> Check-In -> SOS -> Cancel False Alarm** & **background foreground-service location** (`startLocationUpdatesAsync`) after verifying a trusted contact on `nightshield-dev`.
