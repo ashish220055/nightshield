@@ -1,6 +1,6 @@
 # NightShield — Production Deployment Guide, Architecture, Benchmarks & Final Verification Report
 
-This document completes **Milestone 10** for NightShield: unified architecture diagram, reproducible AWS SAM & GitHub Actions deployment guide (`ap-south-1`), end-to-end demo/benchmark runner, measured reliability report, and known scope limitations.
+This document completes **Milestone 10** documentation & benchmark assets for NightShield: unified architecture diagram, reproducible AWS SAM & GitHub Actions deployment guide (`ap-southeast-2`), end-to-end demo/benchmark runner, measured local reliability report, and known scope limitations.
 
 ---
 
@@ -34,35 +34,36 @@ flowchart LR
 
 ---
 
-## 2. Production-Like AWS Deployment Instructions (`ap-south-1`)
+## 2. Production-Like AWS Deployment Instructions (`ap-southeast-2`)
 
 ### Guardrails First
 - Keep `NotificationProvider=mock` and `EnableRealSms=false` for demos and staging verification (emergency SMS kill-switch documented in [docs/runbook.md](runbook.md)).
-- Configure an AWS Billing Budget alert (e.g., USD 5/month) before creating the stack.
+- Configure an AWS Billing Budget alert (e.g., USD 5/month) in **AWS Settings → Billing** before creating the stack.
 
-### Option A — Deploy via AWS SAM CLI
-1. Install AWS CLI v2 and AWS SAM CLI (`ap-south-1`).
+### Option A — Deploy via AWS SAM CLI (`--profile nightshield`, Recommended on Free Plan)
+1. Install AWS CLI v2 and AWS SAM CLI (`ap-southeast-2`).
 2. Copy `infra/samconfig.toml.example` to `infra/samconfig.toml` (gitignored).
 3. Validate, build, and deploy:
    ```powershell
    cd infra
-   sam validate --template-file template.yaml --region ap-south-1
+   sam validate --template-file template.yaml --region ap-southeast-2 --profile nightshield
    sam build --template-file template.yaml
-   sam deploy --config-file samconfig.toml
+   sam deploy --config-file samconfig.toml --region ap-southeast-2 --profile nightshield
    ```
    For production-like parameters (`EnablePitr=true`, `LogRetentionDays=30`), deploy with `--parameter-overrides` matching `infra/parameters/prod.json` (and supply `SnsFcmPlatformApplicationArn` once configured per [docs/android_setup.md](android_setup.md)).
-4. Wire stack outputs (`HttpApiUrl`, `CognitoUserPoolId`, `CognitoAppClientId`) into:
-   - `frontend/.env` (`VITE_API_BASE_URL`, `VITE_AUTH_MODE=cognito`, `VITE_COGNITO_USER_POOL_ID`, `VITE_COGNITO_CLIENT_ID`)
+4. Wire stack outputs (`ApiBaseUrl`, `CognitoUserPoolId`, `CognitoUserPoolClientId`) into:
+   - `frontend/.env` (`VITE_API_BASE_URL`, `VITE_AUTH_MODE=cognito`, `VITE_AWS_REGION=ap-southeast-2`, `VITE_COGNITO_USER_POOL_ID`, `VITE_COGNITO_CLIENT_ID`)
    - `mobile/.env` (`EXPO_PUBLIC_API_BASE_URL`, `EXPO_PUBLIC_AUTH_MODE=cognito`, `EXPO_PUBLIC_COGNITO_USER_POOL_ID`, `EXPO_PUBLIC_COGNITO_CLIENT_ID`, `EXPO_PUBLIC_PUBLIC_WEB_URL`)
 
 ### Option B — Gated GitHub Actions Deployment (`.github/workflows/deploy.yml`)
+*(Note: Requires Paid plan / IAM OIDC Identity Provider for `AWS_DEPLOY_ROLE_ARN`; use Option A if staying on Free Tier.)*
 1. Configure a GitHub Actions OIDC IAM role in AWS and store its ARN in repository secret `AWS_DEPLOY_ROLE_ARN` under protected GitHub Environments (`dev`, `prod`).
 2. Trigger **Actions → NightShield Deploy (AWS SAM) → Run workflow** choosing `environment`, `stack_name`, `allowed_origin`, `notification_provider` (`mock` default), `enable_real_sms` (`false` default), and optional `sns_fcm_platform_app_arn`.
 3. The workflow validates `cfn-lint`, runs the backend `pytest` suite, builds with `sam build`, deploys with `sam deploy --no-fail-on-empty-changeset`, and prints deployed stack outputs.
 
 ### Teardown
 ```powershell
-sam delete --stack-name nightshield-dev --region ap-south-1
+sam delete --stack-name nightshield-dev --region ap-southeast-2 --profile nightshield
 ```
 
 ---

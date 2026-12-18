@@ -1,6 +1,6 @@
 # NightShield Operational & Incident Response Runbook
 
-> **Audience:** Developers / Operators managing NightShield deployments (`ap-south-1` default)
+> **Audience:** Developers / Operators managing NightShield deployments (`ap-southeast-2` active project default)
 > **Related IaC:** [infra/template.yaml](../infra/template.yaml)
 
 ---

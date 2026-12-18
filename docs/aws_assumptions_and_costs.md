@@ -1,6 +1,6 @@
 # AWS Account, Region, Runtime & Cost Assumptions (Frozen M0)
 
-> **Target Region:** `ap-south-1` (Mumbai)  
+> **Target Region:** `ap-southeast-2` (Sydney; aligned with user's active single-Region AWS project)  
 > **Environments:** `dev` (initial), `staging`, `prod` (manual approval gate)
 
 ---
@@ -8,7 +8,7 @@
 ## 1. Runtime & Tooling Baseline
 | Component | Choice | Notes |
 | :--- | :--- | :--- |
-| **AWS Region** | `ap-south-1` (Mumbai) | Primary `dev` deployment region; confirm all chosen services (API Gateway HTTP API, Cognito, DynamoDB, EventBridge Scheduler, SQS, SNS, CloudWatch) are available in `ap-south-1`. |
+| **AWS Region** | `ap-southeast-2` (Sydney) | Primary deployment region for this AWS project; confirm all chosen services (API Gateway HTTP API, Cognito, DynamoDB, EventBridge Scheduler, SQS, SNS, CloudWatch) are available in `ap-southeast-2`. |
 | **Lambda Runtime** | `python3.12` | Matches local `.venv` target (`py -3.12`). |
 | **IaC Tooling** | AWS SAM (`template.yaml` + `parameters/*.json`) | Reproducible CloudFormation stacks per environment (`nightshield-dev`, etc.). |
 | **Frontend Hosting** | Vite + React + TypeScript PWA | Local dev server in M1–M9; S3 + CloudFront or static hosting documented in M10. |
@@ -16,7 +16,7 @@
 ### Local AWS Tooling Prerequisites (Before Milestone 2)
 During M0 inspection, `aws` CLI and `sam` CLI were not yet installed and `~/.aws/` had no credentials configured. Before deploying M2:
 1. Install **AWS CLI v2** and **AWS SAM CLI** on Windows.
-2. Configure an IAM user/SSO profile (never root credentials) via `aws configure` targeting `ap-south-1`.
+2. Authenticate via `aws login --region ap-southeast-2 --profile nightshield` (browser flow for the new AWS experience) or an IAM user/SSO profile targeting `ap-southeast-2`.
 3. Create an **AWS Budget** alert (e.g. \$5 USD monthly threshold with email notifications at 50%, 80%, 100%) in the AWS Billing console **before** running `sam deploy`.
 
 ---
@@ -43,7 +43,7 @@ During M0 inspection, `aws` CLI and `sam` CLI were not yet installed and `~/.aws
 
 ## 3. Service-Quota Verification Checklist (Before M2 / M5 / M6)
 - [ ] **AWS Budgets:** Monthly cost alert configured and confirmed via email.
-- [ ] **Lambda Concurrent Executions (`ap-south-1`):** Check regional unreserved concurrency quota before configuring any reserved concurrency.
+- [ ] **Lambda Concurrent Executions (`ap-southeast-2`):** Check regional unreserved concurrency quota before configuring any reserved concurrency.
 - [ ] **Cognito Built-in Email Limit:** Verify daily email limit (~50/day without SES); switch to SES or mock verification if testing volume exceeds sandbox limits.
-- [ ] **SNS SMS Sandbox & Spend Limit:** Confirm `ap-south-1` SMS sandbox status and spend limit before any non-mock SMS test.
+- [ ] **SNS SMS Sandbox & Spend Limit:** Confirm `ap-southeast-2` SMS sandbox status and spend limit before any non-mock SMS test.
 - [ ] **EventBridge Scheduler:** Confirm execution IAM role trust policy (`scheduler.amazonaws.com`) and `ActionAfterCompletion: DELETE`.

@@ -62,13 +62,13 @@ Remote push notifications (`CHECKIN_REMINDER`, `JOURNEY_OVERDUE`, `ESCALATION_ST
    *(Already gitignored via `mobile/.gitignore`; never commit Firebase credentials to Git. `mobile/app.config.ts` detects it automatically when building with EAS.)*
 4. In Firebase Console → **Project Settings → Service accounts**, click **Generate new private key** (JSON credentials for **FCM HTTP v1 API**) and ensure **Firebase Cloud Messaging API (V1)** is enabled in Google Cloud Console.
 
-### Step B — Create AWS SNS Platform Application (`GCM`) in `ap-south-1`
-1. Open **AWS Console → Simple Notification Service (SNS) → Push notifications → Create platform application** (region: `ap-south-1`).
+### Step B — Create AWS SNS Platform Application (`GCM`) in `ap-southeast-2`
+1. Open **AWS Console → Simple Notification Service (SNS) → Push notifications → Create platform application** (region: `ap-southeast-2`).
 2. Platform: **Firebase Cloud Messaging (FCM)**.
 3. Authentication method: **Token-based (FCM v1)** — upload/paste the Firebase Service Account JSON key downloaded above.
 4. Copy the resulting **PlatformApplicationArn**, e.g.:
    ```text
-   arn:aws:sns:ap-south-1:123456789012:app/GCM/nightshield-android-dev
+   arn:aws:sns:ap-southeast-2:123456789012:app/GCM/nightshield-android-dev
    ```
 5. Pass this ARN into SAM deployments via parameter `SnsFcmPlatformApplicationArn` in `infra/template.yaml` (e.g., inside `sam deploy --parameter-overrides SnsFcmPlatformApplicationArn=<ARN>`).
 
@@ -84,10 +84,10 @@ Remote push notifications (`CHECKIN_REMINDER`, `JOURNEY_OVERDUE`, `ESCALATION_ST
 ### Build & Install Commands
 1. Configure `mobile/.env` (or EAS secrets) for deployed AWS Cognito + API Gateway:
    ```env
-   EXPO_PUBLIC_API_BASE_URL=https://<api-id>.execute-api.ap-south-1.amazonaws.com
+   EXPO_PUBLIC_API_BASE_URL=https://<api-id>.execute-api.ap-southeast-2.amazonaws.com
    EXPO_PUBLIC_PUBLIC_WEB_URL=https://<your-web-domain>
    EXPO_PUBLIC_AUTH_MODE=cognito
-   EXPO_PUBLIC_COGNITO_USER_POOL_ID=ap-south-1_XXXXXXXXX
+   EXPO_PUBLIC_COGNITO_USER_POOL_ID=ap-southeast-2_XXXXXXXXX
    EXPO_PUBLIC_COGNITO_CLIENT_ID=<cognito-app-client-id>
    ```
 2. Log into Expo EAS and build the APK from `mobile/`:

@@ -10,7 +10,7 @@ Travellers create journeys with check-in intervals, grace periods, and verified 
 
 ## Current Status: Milestone 10 Complete — Deployment, E2E Demo & Final Verification (Ready for AWS Deploy & Release Tag)
 
-- **Target AWS Region:** `ap-south-1` (Mumbai)
+- **Target AWS Region:** `ap-southeast-2` (Sydney; project single-Region deployment)
 - **Web Frontend Stack (`frontend/`):** React, TypeScript, Vite, React Router, TanStack Query, Cognito / Mock Auth, Responsive PWA
 - **Android Mobile Stack (`mobile/`):** React Native, Expo, TypeScript, Expo Router, `expo-secure-store`, `expo-notifications`, `expo-location`, EAS Build
 - **Backend Stack:** Python 3.12, AWS Lambda, API Gateway HTTP API (Cognito JWT Authorizer), Amazon Cognito, DynamoDB (`Users`, `TrustedContacts`, `Journeys`, `CheckIns`, `JourneyEvents`, `NotificationOutbox`, `ShareLinks`, `JourneyLocations`, `IdempotencyRecords`), EventBridge Scheduler, SQS + DLQ, SNS (mocked by default), CloudWatch
@@ -74,18 +74,18 @@ Run a complete 19-call traveller-to-contact safety lifecycle (`me`, Android devi
 .\backend\.venv\Scripts\python.exe scripts\demo_and_benchmark.py --iterations 10
 ```
 
-### 5. AWS SAM Deployment (Optional — When Ready for Live `ap-south-1` Dev / Prod Stack)
-Before deploying, configure an AWS Budget alert (e.g. \$5 USD) in the AWS Billing Console and review cost assumptions in [docs/aws_assumptions_and_costs.md](docs/aws_assumptions_and_costs.md). Deploy manually via SAM CLI (`infra/samconfig.toml.example` or `infra/parameters/prod.json`) or via the gated GitHub Actions workflow `.github/workflows/deploy.yml`:
+### 5. AWS SAM Deployment (Optional — When Ready for Live `ap-southeast-2` Dev / Prod Stack)
+Before deploying, configure an AWS Budget alert (e.g. \$5 USD) in the AWS Billing Console and review cost assumptions in [docs/aws_assumptions_and_costs.md](docs/aws_assumptions_and_costs.md). Deploy manually via SAM CLI using profile `nightshield` (`infra/samconfig.toml.example` or `infra/parameters/prod.json`); note that `.github/workflows/deploy.yml` requires an OIDC role (Paid plan / IAM OIDC provider):
 ```powershell
 cd infra
 Copy-Item samconfig.toml.example samconfig.toml
-sam validate --template-file template.yaml
+sam validate --template-file template.yaml --region ap-southeast-2 --profile nightshield
 sam build --template-file template.yaml
-sam deploy --config-file samconfig.toml
+sam deploy --config-file samconfig.toml --region ap-southeast-2 --profile nightshield
 ```
 To delete the stack and stop all resources cleanly:
 ```powershell
-sam delete --stack-name nightshield-dev --region ap-south-1
+sam delete --stack-name nightshield-dev --region ap-southeast-2 --profile nightshield
 ```
 
 ---
@@ -98,7 +98,7 @@ sam delete --stack-name nightshield-dev --region ap-south-1
 | [docs/database_design.md](docs/database_design.md) | DynamoDB tables, keys, GSIs, conditional-write rules, TTL & privacy |
 | [docs/api_contract.md](docs/api_contract.md) | Frozen `/api/v1` endpoints, request/response schemas, error envelope, state transition matrix |
 | [docs/threat_model.md](docs/threat_model.md) | STRIDE threat model, abuse cases, mitigations, and residual risks |
-| [docs/aws_assumptions_and_costs.md](docs/aws_assumptions_and_costs.md) | `ap-south-1` assumptions, cost guardrails, and service-quota checklist |
+| [docs/aws_assumptions_and_costs.md](docs/aws_assumptions_and_costs.md) | `ap-southeast-2` assumptions, cost guardrails, and service-quota checklist |
 | [docs/implementation.md](docs/implementation.md) | Milestone-by-milestone delivery roadmap (M0–M10) |
 | [docs/antigravity_instruction.md](docs/antigravity_instruction.md) | Engineering protocol, reliability, safety, and Git rules |
 | [docs/android_setup.md](docs/android_setup.md) | Android Expo Go ADB workflow, Firebase FCM + AWS SNS push config, EAS APK build & verification checklist |
