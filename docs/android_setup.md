@@ -62,7 +62,7 @@ Remote push notifications (`CHECKIN_REMINDER`, `JOURNEY_OVERDUE`, `ESCALATION_ST
    ```text
    mobile/google-services.json
    ```
-   *(Already gitignored via `mobile/.gitignore`; never commit Firebase credentials to Git. `mobile/app.config.ts` detects it automatically when building with EAS.)*
+   *(Already gitignored via `mobile/.gitignore`; never commit Firebase credentials to Git. `mobile/.easignore` forces EAS Build to upload this gitignored file, and `mobile/app.config.ts` attaches it automatically.)*
 4. In Firebase Console → **Project Settings → Service accounts**, click **Generate new private key** (JSON credentials for **FCM HTTP v1 API**) and ensure **Firebase Cloud Messaging API (V1)** is enabled in Google Cloud Console.
 
 ### Step B — Create AWS SNS Platform Application (`GCM`) in `ap-southeast-2`

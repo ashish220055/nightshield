@@ -1,0 +1,47 @@
+# EAS Cloud Build ignore rules (overrides .gitignore for EAS archive upload)
+# Keeps gitignored local files excluded from EAS except google-services.json.
+
+# dependencies
+node_modules/
+
+# Expo
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+
+# Native
+.kotlin/
+*.orig.*
+*.jks
+*.p12
+*.p8
+*.key
+*.mobileprovision
+
+# Metro
+.metro-health-check*
+
+# debug
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+
+# macOS
+.DS_Store
+*.pem
+
+# local env files (preview/prod env vars come from eas.json / EAS env)
+.env
+.env.*
+!.env.example
+
+# typescript
+*.tsbuildinfo
+
+# generated native folders
+/ios
+/android
+
+# Explicitly allow local google-services.json during EAS Build while keeping it gitignored
+!google-services.json

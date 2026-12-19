@@ -112,7 +112,7 @@
   - Foreground interval + single-shot sharing works in both Expo Go and EAS builds once permitted.
   - `NIGHTSHIELD_BACKGROUND_LOCATION_TASK` (`startLocationUpdatesAsync` with Android foreground-service notification + `killServiceOnDestroy: true`) runs in EAS builds, rate-limits client uploads (`15s`), and auto-stops immediately on HTTP `401`/`403`/`409`, consent toggle OFF, share expiry, sign-out, or terminal journey transitions. Never calls `hasStartedLocationUpdatesAsync` in Expo Go.
 - **EAS Build Profiles (`eas.json`):** `development` (`developmentClient: true`, `apk` — requires `expo-dev-client` to be installed when needed), `preview` (`distribution: "internal"`, `apk`, wired via `build.preview.env` to the live `nightshield-dev` API Gateway & Cognito pool in `ap-southeast-2`), `production` (`app-bundle`). Permissions declared in `app.config.ts` (`ACCESS_BACKGROUND_LOCATION`, `FOREGROUND_SERVICE_LOCATION`, `POST_NOTIFICATIONS`, conditional `./google-services.json`).
-- **Status:** Verified via `6` Jest suites (`21` tests), `npx expo-doctor` (`20/20` checks), Android Metro bundling, **physical Android device (`A015`, Android 16) in Expo Go**, and **EAS Cloud Build `--profile preview`** (`@ashishgoyal/nightshield`, `extra.eas.projectId: 9777de66-c6bf-4f8d-b7d5-c0e584e74d78`, build `464edb2b-c342-4276-a989-28440711498f`, `FINISHED` APK). Fixed `npm ci` peer conflict on EAS by aligning `react-dom@19.3.0` with `react@19.3.0` in `mobile/package.json` & `mobile/package-lock.json`. **Installed and verified live on `A015` over wireless ADB against `nightshield-dev` (`ap-southeast-2`):** Cognito `SecureStore` session persistence across `am force-stop`, `Save Profile`, `Refresh Session`, graceful push-unavailable banner without crashes, Contacts `POST`/`GET`/`DELETE`, and Journeys verified-contact gate. **Next:** Firebase `google-services.json` + FCM v1 Service Account JSON + AWS SNS Platform App (`SnsFcmPlatformApplicationArn`) for full remote push notifications (`ContactsFunction` kept strict).
+- **Status:** Verified via `6` Jest suites (`21` tests), `npx expo-doctor` (`20/20` checks), Android Metro bundling, **physical Android device (`A015`, Android 16) in Expo Go**, **EAS Cloud Build `--profile preview`** (`464edb2b-c342-4276-a989-28440711498f`), and **FCM-enabled Preview APK rebuild** (`910b2f33-c8f0-484d-b15f-320bee839bf5`, `FINISHED`, bundling gitignored `mobile/google-services.json` via `mobile/.easignore`). Fixed `npm ci` peer conflict on EAS by aligning `react-dom@19.3.0` with `react@19.3.0` in `mobile/package.json` & `mobile/package-lock.json`. Baseline live flows on `A015` passed (`SecureStore`, Account, Contacts, Journeys gate); AWS SNS FCM v1 Platform Application (`arn:aws:sns:ap-southeast-2:680745851258:app/GCM/nightshield-android-dev`) is deployed to `nightshield-dev`. **Next:** Install the FCM-enabled APK (`910b2f33-c8f0-484d-b15f-320bee839bf5`) on `A015` and verify live FCM registration (`POST /api/v1/me/devices`) + push delivery (`ContactsFunction` kept strict).
 
 ---
 
@@ -128,8 +128,8 @@
 - **Parameters:** `Environment` (`dev`), `AllowedOrigin` (`http://localhost:5173`), `LogRetentionDays` (`14`), `EnablePitr` (`false`), `NotificationProvider` (`mock`), `EnableRealSms` (`false`), `SnsFcmPlatformApplicationArn` (`""`).
 
 ### Live AWS Account / Project & Deployment Status (Verified)
-1. **Stack `nightshield-dev` is `CREATE_COMPLETE` in `ap-southeast-2`:**
-   - Deployed via `sam deploy --config-file samconfig.toml --region ap-southeast-2 --profile nightshield` (`CAPABILITY_NAMED_IAM`, `NotificationProvider=mock`, `EnableRealSms=false`, `LogRetentionDays=14`, `EnablePitr=false`, `SnsFcmPlatformApplicationArn=""`).
+1. **Stack `nightshield-dev` is `CREATE_COMPLETE` / `UPDATE_COMPLETE` in `ap-southeast-2`:**
+   - Deployed via `sam deploy --config-file samconfig.toml --region ap-southeast-2 --profile nightshield` (`CAPABILITY_NAMED_IAM`, `NotificationProvider=mock`, `EnableRealSms=false`, `LogRetentionDays=14`, `EnablePitr=false`, `SnsFcmPlatformApplicationArn=arn:aws:sns:ap-southeast-2:680745851258:app/GCM/nightshield-android-dev`).
    - Verified outputs: `ApiBaseUrl=https://4nsaehlr93.execute-api.ap-southeast-2.amazonaws.com`, `CognitoUserPoolId=ap-southeast-2_BUVPuBOXi`, `CognitoUserPoolClientId=7tig7i2kruumijj027mrgq90oj`, `ScheduleGroupName=nightshield-dev-schedules`, 10 DynamoDB tables, SQS queue + DLQ.
    - Live smoke checks verified: `GET /api/v1/health/live` (`200`), `GET /api/v1/health/ready` (`200`, `nightshield-dev-users ACTIVE`), unauthenticated `GET /api/v1/me` (`401`), `GET /api/v1/public/shares/<missing>` (`404`), plus authenticated Cognito `USER_PASSWORD_AUTH` -> `/api/v1/me` (`GET`/`PATCH`), `/api/v1/contacts` (`POST`/`GET`/`DELETE`), and `/api/v1/journeys` (`GET`).
 2. **AWS Plan & Budget State (`aws freetier get-account-plan-state --profile nightshield`):**
@@ -156,28 +156,28 @@
 | **AWS Region alignment (`ap-south-1` vs `ap-southeast-2`)** | Resolved | Project is provisioned in `ap-southeast-2`; configs, workflows, `.env` & docs updated | Always pass `--region ap-southeast-2` |
 | **GitHub OIDC (`deploy.yml`) unusable without Paid features** | Blocked | Creating IAM OIDC Identity Provider for GitHub Actions appears gated on Paid tier upgrade | Use manual `sam deploy --profile nightshield --region ap-southeast-2` |
 | **Missing `--profile nightshield` in bare CLI / SAM calls** | Recurring user friction | `~/.aws/config` defines `[profile nightshield]` with no `[default]` profile | Always pass `--profile nightshield` or set `$env:AWS_PROFILE="nightshield"` |
-| **Firebase FCM & `google-services.json` unconfigured** | Deferred (after Preview APK) | No Firebase project created yet; `mobile/google-services.json` absent; `SnsFcmPlatformApplicationArn` is `""` | Preview APK safely falls back without crashing; later create Firebase app (`com.nightshield.app`), add `google-services.json`, and configure AWS SNS `GCM` |
-| **Preview APK build & physical-device verification** | **Verified baseline flows on `A015`** (`464edb2b-c342-4276-a989-28440711498f`) | Force-stop Cognito `SecureStore` persistence, Account `Save Profile` / `Refresh Session`, graceful FCM fallback, Contacts Add/Remove, and Journeys contact gate verified over wireless ADB | Complete **Firebase + AWS SNS FCM** setup, rebuild APK with `mobile/google-services.json`, and test remote push delivery |
+| **Firebase FCM & `google-services.json` setup** | **Configured (`nightshield-6bcbc`) & SNS Platform App active** | `mobile/google-services.json` saved (gitignored, uploaded via `mobile/.easignore`); `arn:aws:sns:ap-southeast-2:680745851258:app/GCM/nightshield-android-dev` deployed to `nightshield-dev` | Install rebuilt APK (`910b2f33-c8f0-484d-b15f-320bee839bf5`) and test real FCM token registration & push delivery |
+| **Preview APK build & physical-device verification** | **FCM APK built (`910b2f33-c8f0-484d-b15f-320bee839bf5`)**; baseline flows verified on `A015` | Baseline APK (`464edb2b`) passed `SecureStore`, Account, Contacts, Journeys gate; new FCM APK awaits device install (`192.168.1.15:40451` timed out) | Reconnect ADB or install APK directly on `A015`, then verify `POST /api/v1/me/devices` + SNS->FCM push |
 | **`--profile development` missing `expo-dev-client`** | Documented | `mobile/package.json` omits `expo-dev-client` (only needed for `--profile development`, not `--profile preview`) | Run `npx expo install expo-dev-client` before future `--profile development` builds |
 
 ---
 
 ## G. Exact Next Steps (Prioritized Checklist)
 
-### 1. Immediate Next Actions (Firebase FCM + AWS SNS Platform Application)
-- [x] **Standalone Preview APK Verification (`A015`):** Verified Cognito `SecureStore` session persistence across `am force-stop`, `Save Profile`, `Refresh Session`, graceful push-unavailable banner (no crash), Contacts `POST`/`GET`/`DELETE`, and Journeys verified-contact gate on live `nightshield-dev`.
-- [ ] **Configure Firebase:** Create/select Firebase project, register Android app `com.nightshield.app`, download `mobile/google-services.json` (gitignored), and generate a Firebase Service Account JSON key (FCM HTTP v1).
-- [ ] **Create AWS SNS Platform Application (`GCM`) in `ap-southeast-2`:** Upload FCM v1 key via AWS SNS (`aws sns create-platform-application --profile nightshield`), update `SnsFcmPlatformApplicationArn` in `infra/samconfig.toml`, and redeploy `nightshield-dev`.
-- [ ] **Rebuild APK & Test Remote Push on `A015`:** Rebuild Android APK via EAS with `mobile/google-services.json` present, install via `adb install`, and verify `POST /api/v1/me/devices` + live SNS -> FCM delivery + `DELETE /api/v1/me/devices/{deviceId}` on Sign Out.
+### 1. Immediate Next Actions (Install FCM APK & Test Remote Push)
+- [x] **Standalone Preview APK Baseline Verification (`A015`):** Verified Cognito `SecureStore` session persistence across `am force-stop`, `Save Profile`, `Refresh Session`, graceful push-unavailable banner (no crash), Contacts `POST`/`GET`/`DELETE`, and Journeys verified-contact gate on live `nightshield-dev`.
+- [x] **Configure Firebase & AWS SNS Platform Application (`GCM`):** Created Firebase project `nightshield-6bcbc` (`com.nightshield.app`), saved `mobile/google-services.json` (gitignored + included on EAS via `mobile/.easignore`), created SNS Platform App `arn:aws:sns:ap-southeast-2:680745851258:app/GCM/nightshield-android-dev`, and redeployed `nightshield-dev`.
+- [x] **Rebuild FCM-Enabled Preview APK:** Completed EAS build `910b2f33-c8f0-484d-b15f-320bee839bf5` (`FINISHED`).
+- [ ] **Install & Verify Remote Push on `A015`:** Install the rebuilt APK (`adb install -r` or via EAS link), verify `POST /api/v1/me/devices` stores an enabled endpoint in `DeviceTokensTable` / AWS SNS, test live SNS -> FCM push delivery, and verify `DELETE /api/v1/me/devices/{deviceId}` cleanup on Sign Out.
 
 ### 2. AWS Account Activation & SAM Deployment (`ap-southeast-2`) — COMPLETED FOR `nightshield-dev`
 - [x] Verified Free Plan `ACTIVE` (`$160.0 USD` credits) and `$5.0 USD` budget (`HEALTHY`).
 - [x] Deployed `nightshield-dev` via SAM CLI (`CAPABILITY_NAMED_IAM`) and verified live health/auth/CRUD smoke checks.
 
-### 3. Firebase FCM + AWS SNS Setup (Deferred Until After Preview APK)
-- [ ] **Configure Firebase:** Register `com.nightshield.app` in Firebase Console, download `mobile/google-services.json` (gitignored), generate FCM v1 Service Account JSON key.
-- [ ] **Create SNS Platform App in `ap-southeast-2`:** Upload FCM v1 key in AWS SNS → Mobile Push (`GCM`), obtain `SnsFcmPlatformApplicationArn`.
-- [ ] **Update SAM parameter:** Update `infra/samconfig.toml` with `SnsFcmPlatformApplicationArn=<ARN>` and redeploy stack (`sam deploy --profile nightshield`).
+### 3. Firebase FCM + AWS SNS Setup — COMPLETED FOR `nightshield-dev`
+- [x] **Configure Firebase:** Registered `com.nightshield.app` in Firebase project `nightshield-6bcbc`, saved `mobile/google-services.json` (gitignored, uploaded to EAS via `mobile/.easignore`), generated FCM v1 Service Account JSON key (kept outside repo).
+- [x] **Create SNS Platform App in `ap-southeast-2`:** Created `arn:aws:sns:ap-southeast-2:680745851258:app/GCM/nightshield-android-dev` (`Enabled: true`, `AuthenticationMethod: Token`).
+- [x] **Update SAM parameter:** Updated `infra/samconfig.toml` with `SnsFcmPlatformApplicationArn` and redeployed `nightshield-dev` (`UPDATE_COMPLETE`, `/api/v1/health/ready` -> `200`).
 
 ### 4. Android EAS Development Build (`expo-dev-client`) & Full FCM Verification (Deferred Until Step 3)
 - [ ] **Install `expo-dev-client` in `mobile/`:** Run `npx expo install expo-dev-client` if building `--profile development` (or rebuild `--profile preview` with `mobile/google-services.json` present).
