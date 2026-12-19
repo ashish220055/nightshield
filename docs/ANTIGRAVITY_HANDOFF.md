@@ -172,8 +172,8 @@
 - [x] **Live AWS E2E Verification (`nightshield-dev`):** Verified `DevMockContactOtp` contact verification, Journey creation + DynamoDB idempotency replay, Check-In advancement, Location ingestion (`ANDROID`), Public Share + consent hiding + `404` revocation, live EventBridge Scheduler deadline -> `OVERDUE`, SOS + replay, False-Alarm `CANCELLED`, SQS `OutboxDispatcherFunction` (`SENT`, `0` DLQ), and CloudWatch PII audit (`0` email/token leaks).
 - [x] **Security & Stack Decisions:** User deleted local Firebase private key JSON (SNS holds credential) and asked to **keep `nightshield-dev` running** (`$0.0` spend).
 - [x] **Deploy Public Web Frontend (AWS Amplify Gen 3):** Created `nightshield` app in `ap-southeast-2`, deployed `frontend/` (`amplify.jsonc` + `.amplifyignore`) to `https://nightshield.amplify.app` (`r3bb6990ml`), wired `AdditionalAllowedOrigin=https://nightshield.amplify.app` in `infra/template.yaml` + `nightshield-dev`, updated `EXPO_PUBLIC_PUBLIC_WEB_URL=https://nightshield.amplify.app` in `mobile/eas.json` and `mobile/.env`, and verified `/` (`200` + `Backend Service Status: Ready`) and `/share/test-missing` (`200` SPA + `404` API with `access-control-allow-origin: https://nightshield.amplify.app`).
-- [x] **Web UI Full Live Check & EAS Production/Preview Builds:** Verified full authenticated Web E2E on `https://nightshield.amplify.app` (`nightshield-dev`) and live `nightshield-prod` checks; rebuilt Preview APK (`98b2358d-37e4-48e7-a880-1f22ba76ad68`) with `https://nightshield.amplify.app` share URL and built Production AAB (`d36abb54-ed37-497e-8cad-774554637bcf`). *(Optional on-device screen-lock background GPS check on `A015` remains ready whenever `A015` is connected via ADB.)*
-- [x] **Production Environment Hardening (`nightshield-prod`):** Deployed `nightshield-prod` (`EnablePitr=true`, `LogRetentionDays=30`, `DevMockContactOtp=""`, `NotificationProvider=mock`/`EnableRealSms=false`, reusing `nightshield-android-dev` SNS FCM app) and pointed `https://nightshield.amplify.app` (`production`) + EAS `production` `.aab` to it.
+- [x] **Web UI Full Live Check, `A015` Prod APK & EAS Builds:** Verified full authenticated Web E2E on `https://nightshield.amplify.app` (`nightshield-dev` prior to teardown) and live `nightshield-prod` checks; rebuilt Preview APK (`f07b366b-1950-468a-bf78-a8b4b2e5981e`) against `nightshield-prod` + `https://nightshield.amplify.app`, verified it live on `A015` (Cognito `SecureStore`, `Save Profile`, FCM registration, live SNS push `"NightShield Prod FCM"`, Sign-Out cleanup), and built Production AAB (`d36abb54-ed37-497e-8cad-774554637bcf`).
+- [x] **Production Environment Hardening (`nightshield-prod`) & `dev` Teardown:** Deployed `nightshield-prod` (`EnablePitr=true`, `LogRetentionDays=30`, `DevMockContactOtp=""`, `NotificationProvider=mock`/`EnableRealSms=false`, reusing `nightshield-android-dev` SNS FCM app), pointed `https://nightshield.amplify.app` + local `.env`s + EAS `preview`/`production` profiles to `nightshield-prod`, and deleted `nightshield-dev` (`sam delete`).
 
 ### 2. AWS Account Activation & SAM Deployment (`ap-southeast-2`) — COMPLETED FOR `nightshield-dev`
 - [x] Verified Free Plan `ACTIVE` (`$160.0 USD` credits) and `$5.0 USD` budget (`HEALTHY`).
@@ -196,7 +196,7 @@
 
 ### 6. Final M10 Completion & Release Tag
 - [x] Update `docs/deployment_and_verification.md`, `docs/android_setup.md`, and `README.md` with **actual measured live AWS & physical EAS build results** (never fabricate metrics).
-- [ ] Confirm with user whether to keep `nightshield-dev` running alongside `nightshield-prod` or tear down `nightshield-dev` (`sam delete`) to reduce clutter.
+- [x] Confirmed with user and tore down `nightshield-dev` (`sam delete --stack-name nightshield-dev --region ap-southeast-2 --profile nightshield`); `nightshield-prod` + `https://nightshield.amplify.app` remain live.
 - [x] Create final release tag (`v1.0.0`).
 
 ---

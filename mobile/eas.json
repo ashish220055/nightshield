@@ -17,11 +17,11 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_BASE_URL": "https://4nsaehlr93.execute-api.ap-southeast-2.amazonaws.com",
+        "EXPO_PUBLIC_API_BASE_URL": "https://fvis2jtplc.execute-api.ap-southeast-2.amazonaws.com",
         "EXPO_PUBLIC_PUBLIC_WEB_URL": "https://nightshield.amplify.app",
         "EXPO_PUBLIC_AUTH_MODE": "cognito",
-        "EXPO_PUBLIC_COGNITO_USER_POOL_ID": "ap-southeast-2_BUVPuBOXi",
-        "EXPO_PUBLIC_COGNITO_CLIENT_ID": "7tig7i2kruumijj027mrgq90oj"
+        "EXPO_PUBLIC_COGNITO_USER_POOL_ID": "ap-southeast-2_v13WCLvRx",
+        "EXPO_PUBLIC_COGNITO_CLIENT_ID": "2hrosj283pjmno9gbg9dsh76g9"
       }
     },
     "production": {
