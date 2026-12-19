@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from functools import lru_cache
 from typing import Literal
 
@@ -29,6 +30,7 @@ class Settings(BaseSettings):
     enable_dynamodb_check: bool = False
 
     allow_local_auth_bypass: bool = False
+    dev_mock_contact_otp: str = ""
     users_table_name: str = "nightshield-local-users"
     trusted_contacts_table_name: str = "nightshield-local-trusted-contacts"
     journeys_table_name: str = "nightshield-local-journeys"
@@ -72,6 +74,15 @@ class Settings(BaseSettings):
             raise ValueError("ENABLE_REAL_SMS cannot be enabled in local environment")
         if self.allow_local_auth_bypass and self.app_env != "local":
             raise ValueError("ALLOW_LOCAL_AUTH_BYPASS can only be enabled when APP_ENV=local")
+        if self.dev_mock_contact_otp:
+            if self.app_env not in ("local", "dev"):
+                raise ValueError(
+                    "DEV_MOCK_CONTACT_OTP can only be enabled in local or dev environments"
+                )
+            if self.notification_provider != "mock":
+                raise ValueError("DEV_MOCK_CONTACT_OTP requires NOTIFICATION_PROVIDER=mock")
+            if not re.fullmatch(r"\d{6}", self.dev_mock_contact_otp):
+                raise ValueError("DEV_MOCK_CONTACT_OTP must be a 6-digit numeric string")
         return self
 
 

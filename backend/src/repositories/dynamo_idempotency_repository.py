@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
 from typing import Any
 
 import boto3
@@ -9,6 +10,17 @@ from botocore.exceptions import ClientError
 
 from src.models.idempotency import IdempotencyRecord
 from src.shared.clock import Clock, SystemClock
+
+
+def _from_dynamo_value(value: Any) -> Any:
+    """Recursively normalize DynamoDB Decimal values into JSON-native ints/floats."""
+    if isinstance(value, Decimal):
+        return int(value) if value == int(value) else float(value)
+    if isinstance(value, list):
+        return [_from_dynamo_value(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _from_dynamo_value(val) for key, val in value.items()}
+    return value
 
 
 class DynamoIdempotencyRepository:
@@ -35,7 +47,7 @@ class DynamoIdempotencyRepository:
         item = response.get("Item")
         if not item:
             return None
-        record = IdempotencyRecord.model_validate(item)
+        record = IdempotencyRecord.model_validate(_from_dynamo_value(item))
         # Explicit expiry check because DynamoDB TTL deletion is asynchronous.
         if int(self._clock.utc_now().timestamp()) >= record.expires_at_epoch:
             return None

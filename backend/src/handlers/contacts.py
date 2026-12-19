@@ -11,7 +11,7 @@ from src.integrations.mocks import MockContactVerificationAdapter
 from src.models.contact import ContactListResponse, CreateContactRequest, VerifyContactRequest
 from src.repositories.dynamo_contact_repository import DynamoContactRepository
 from src.repositories.dynamo_user_repository import DynamoUserRepository
-from src.services.contact_service import ContactService
+from src.services.contact_service import ContactService, default_otp_generator
 from src.shared.auth import extract_authenticated_user
 from src.shared.clock import SystemClock
 from src.shared.config import Settings, get_settings
@@ -22,6 +22,8 @@ from src.shared.responses import error_response, extract_request_id, json_respon
 
 def build_default_contact_service(settings: Settings) -> ContactService:
     """Construct ContactService backed by DynamoDB and configured verification adapter."""
+    fixed_otp = settings.dev_mock_contact_otp.strip()
+    otp_generator = (lambda: fixed_otp) if fixed_otp else default_otp_generator
     return ContactService(
         contact_repository=DynamoContactRepository(
             table_name=settings.trusted_contacts_table_name,
@@ -33,6 +35,7 @@ def build_default_contact_service(settings: Settings) -> ContactService:
         ),
         verification_adapter=MockContactVerificationAdapter(),
         clock=SystemClock(),
+        otp_generator=otp_generator,
         max_contacts_per_user=settings.max_contacts_per_user,
         verification_ttl_seconds=settings.verification_ttl_seconds,
         max_verification_attempts=settings.max_verification_attempts,

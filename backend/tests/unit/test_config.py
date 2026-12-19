@@ -30,3 +30,33 @@ def test_rejects_real_sms_in_local_environment() -> None:
                 "enable_real_sms": True,
             }
         )
+
+
+def test_rejects_dev_mock_contact_otp_outside_local_dev() -> None:
+    with pytest.raises(ValidationError, match="only be enabled in local or dev"):
+        Settings.model_validate(
+            {
+                "app_env": "prod",
+                "notification_provider": "mock",
+                "dev_mock_contact_otp": "123456",
+            }
+        )
+
+
+def test_rejects_dev_mock_contact_otp_with_sns_or_invalid_digits() -> None:
+    with pytest.raises(ValidationError, match="requires NOTIFICATION_PROVIDER=mock"):
+        Settings.model_validate(
+            {
+                "app_env": "dev",
+                "notification_provider": "sns",
+                "dev_mock_contact_otp": "123456",
+            }
+        )
+    with pytest.raises(ValidationError, match="6-digit numeric string"):
+        Settings.model_validate(
+            {
+                "app_env": "dev",
+                "notification_provider": "mock",
+                "dev_mock_contact_otp": "abc",
+            }
+        )

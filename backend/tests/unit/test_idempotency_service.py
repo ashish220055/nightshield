@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from decimal import Decimal
+from unittest.mock import MagicMock
 
 import pytest
+from src.repositories.dynamo_idempotency_repository import DynamoIdempotencyRepository
 from src.repositories.memory_idempotency_repository import InMemoryIdempotencyRepository
 from src.services.idempotency_service import IdempotencyService, validate_idempotency_key
 from src.shared.clock import FrozenClock
 from src.shared.errors import ConflictError, ValidationAppError
+from src.shared.responses import json_response
 
 
 def test_idempotency_replays_matching_payload_and_rejects_mismatch() -> None:
@@ -102,3 +106,38 @@ def test_validate_idempotency_key_enforces_required_and_length() -> None:
     with pytest.raises(ValidationAppError, match="128"):
         validate_idempotency_key("x" * 129, required=True)
     assert validate_idempotency_key(None, required=False) is None
+
+
+def test_dynamo_idempotency_normalizes_decimals_for_json_response() -> None:
+    clock = FrozenClock(datetime(2026, 12, 17, 18, 0, 0, tzinfo=UTC))
+    fake_table = MagicMock()
+    fake_table.get_item.return_value = {
+        "Item": {
+            "idempotency_key": "u1#create_journey#k1",
+            "user_id": "u1",
+            "operation": "create_journey",
+            "request_hash": "hash-1",
+            "status_code": Decimal("201"),
+            "response_snapshot": {
+                "journey_id": "jrn-1",
+                "version": Decimal("1"),
+                "current_checkin": {"sequence": Decimal("1")},
+            },
+            "created_at": "2026-12-17T18:00:00Z",
+            "expires_at_epoch": Decimal("1797600000"),
+        }
+    }
+    fake_client = MagicMock()
+    fake_client.Table.return_value = fake_table
+    repo = DynamoIdempotencyRepository("idempotency", client=fake_client, clock=clock)
+
+    record = repo.get_by_key("u1#create_journey#k1")
+    assert record is not None
+    assert type(record.response_snapshot["version"]) is int
+    resp = json_response(record.status_code, record.response_snapshot, request_id="req-1")
+    assert resp["statusCode"] == 201
+    assert '"version": 1' in resp["body"]
+
+    # json_response also converts standalone Decimals safely.
+    decimal_resp = json_response(200, {"latency": Decimal("12.5")})
+    assert '"latency": 12.5' in decimal_resp["body"]

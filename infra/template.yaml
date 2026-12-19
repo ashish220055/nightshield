@@ -39,6 +39,11 @@ Parameters:
     Type: String
     Default: ""
     Description: Optional AWS SNS Platform Application ARN for Android FCM remote push delivery.
+  DevMockContactOtp:
+    Type: String
+    Default: ""
+    AllowedPattern: "^(|[0-9]{6})$"
+    Description: Optional 6-digit deterministic contact OTP for dev-only mock verification (must remain empty in staging/prod).
 
 Conditions:
   UsePitr: !Equals [!Ref EnablePitr, "true"]
@@ -589,6 +594,9 @@ Resources:
       FunctionName: !Sub "nightshield-${Environment}-contacts"
       CodeUri: ../backend
       Handler: src.handlers.contacts.contacts_handler
+      Environment:
+        Variables:
+          DEV_MOCK_CONTACT_OTP: !Ref DevMockContactOtp
       Policies:
         - Statement:
             - Effect: Allow

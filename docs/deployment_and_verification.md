@@ -87,7 +87,13 @@ Measured directly via `scripts/demo_and_benchmark.py --iterations 10` on `2026-1
   - `max`: `32.25 ms`
 - **Outbound real SMS sent:** `0` (`notification_provider: "mock"`, `real_sms_sent: false`)
 
-*(Note: Live AWS Lambda + API Gateway + DynamoDB network/cold-start latencies are not measured above because AWS CLI deployment was not executed against a live AWS account in this workspace.)*
+### Live AWS Deployment & End-to-End Verification (`nightshield-dev`, `ap-southeast-2`)
+Verified directly against deployed `nightshield-dev` (`https://4nsaehlr93.execute-api.ap-southeast-2.amazonaws.com`, Cognito `ap-southeast-2_BUVPuBOXi`, AWS Free Plan `ACTIVE`, `$0.00` spent vs `$5.00` monthly budget):
+- **Public & Health endpoints:** `/api/v1/health/live` -> `200`, `/api/v1/health/ready` -> `200` (`nightshield-dev-users` `ACTIVE`), unauthenticated `/api/v1/me` -> `401`, missing public share -> `404`.
+- **Identity, OTP & Journey Replay:** Verified Cognito `USER_PASSWORD_AUTH`, `/api/v1/me`, contact verification via `DevMockContactOtp` (`VERIFIED`), journey creation + exact `Idempotency-Key` replay (`replay_match=True`), and `check-ins` advancement (`sequence 1 -> 2`).
+- **Location Sharing, Consent & Instant Revocation:** Verified `POST /location` (`ANDROID`), `POST /shares` + `GET /api/v1/public/shares/{token}` (`200`, `Access-Control-Allow-Origin: http://localhost:5173`), `PATCH /location-consent` (`enabled=false` immediately omitted `location`), and `DELETE /shares/{shareId}` (public link immediately returned `404`).
+- **EventBridge Scheduler -> SQS -> Outbox & CloudWatch PII Audit:** Verified live `EventBridge Scheduler` deadline trigger transitioned `ACTIVE -> OVERDUE`, followed by idempotent `POST /sos` (`ESCALATING`) and `POST /cancel` (`CANCELLED`), SQS `OutboxDispatcherFunction` delivered `SOS_ALERT` & `ESCALATION_FALSE_ALARM` (`SENT`, `0` DLQ messages), and CloudWatch Logs across `journeys`, `outbox-dispatcher`, and `deadline-processor` leaked `0` emails or share tokens.
+- **Physical Android Preview APK + Live FCM Push (`A015`, Android 16):** Verified Cognito `SecureStore` persistence across `am force-stop`, `POST /api/v1/me/devices` -> `DeviceTokensTable` + AWS SNS (`arn:aws:sns:ap-southeast-2:680745851258:app/GCM/nightshield-android-dev`), live `aws sns publish` notification delivery into `A015`'s Android tray (`NightShield Live FCM Test`), and Sign-Out `DELETE /api/v1/me/devices/{deviceId}` cleanup (`0` remaining DynamoDB/SNS entries).
 
 ---
 
@@ -98,18 +104,18 @@ Measured directly via `scripts/demo_and_benchmark.py --iterations 10` on `2026-1
 | Backend `ruff check .` & `ruff format --check .` | All `115` Python source & test files | Passed (`0` lint/format issues) |
 | Backend `mypy src tests` | Strict typing across `115` files | Passed (`no issues found`) |
 | Backend `bandit -r src -ll -q` | Static security analysis | Passed (`exit 0`) |
-| Backend `cfn-lint infra/template.yaml` | SAM/CloudFormation schema, IAM & resources | Passed (`exit 0`) |
-| Backend `pytest tests -v` | Unit, contract, SAM, IDOR/security, failure-injection, multi-device FCM | **105 passed** |
+| Backend `cfn-lint infra/template.yaml` & `sam validate --lint` | SAM/CloudFormation schema, IAM & resources | Passed (`exit 0`) |
+| Backend `pytest tests -v` | Unit, contract, SAM, IDOR/security, failure-injection, multi-device FCM | **110 passed** |
 | Web Frontend `eslint .` & `tsc -b --noEmit` | React TypeScript strict checks | Passed |
 | Web Frontend `vitest run` | Auth, landing, contacts, journeys, SOS, share links | **11 files, 22 tests passed** |
-| Web Frontend `vite build` & `npm audit` | Production PWA bundle + prod deps security | Built `178` modules (`2.69s`), `0` high vulns |
+| Web Frontend `vite build` | Production PWA bundle (`vite-plugin-pwa`) | Built `178` modules (`2.34s`, `6` precache entries) |
 | Mobile Android `eslint .` & `tsc --noEmit` | Expo / React Native TypeScript & hooks purity | Passed (`0` errors, `0` warnings) |
 | Mobile Android `jest` | API client, Auth, Journeys, Check-In, SOS/FCM, Location/Shares, OfflineBanner | **6 suites, 21 tests passed** |
-| Physical Android Device (`A015`, Android 16, Expo Go) | Wireless ADB verification of Auth, Contacts OTP, Check-In, SOS/False Alarm, Consent, Shares, TabBar Icons | Passed with `0` `ReactNativeJS:E` / `AndroidRuntime:E` crashes |
+| Physical Android (`A015`, Android 16, EAS Preview APK) | Cognito `SecureStore`, Account, Contacts, FCM Registration, Live SNS Push & Sign-Out Cleanup | Passed live against `nightshield-dev` (`ap-southeast-2`) |
 
 ---
 
 ## 5. Known Scope Limitations
 1. **No emergency services dispatch:** NightShield notifies user-verified trusted contacts only and never dispatches police, fire, or ambulance services. Users must contact local emergency numbers (`112`, `911`, etc.) directly.
-2. **Real SMS / Email & Live AWS Deploy:** Notification delivery defaults to `mock`; live Cognito/DynamoDB/EventBridge/SNS behavior is verified against local contracts and `cfn-lint` rather than an active AWS account until `sam deploy` / `deploy.yml` is run.
-3. **Android Expo Go vs. EAS Dev Build:** Physical-device verification ran inside Expo Go (`SDK 58`). True remote FCM push delivery and OS background foreground-service location (`startLocationUpdatesAsync`) are verified via unit tests and still require building & installing an EAS development APK with `google-services.json` and `SnsFcmPlatformApplicationArn`.
+2. **Mock Outbound SMS & Dev Contact OTP (`dev` stack):** `NotificationProvider=mock`, `EnableRealSms=false`, and `DevMockContactOtp=123456` are configured strictly for `dev` verification (`Settings.validate_guardrails()` blocks `DevMockContactOtp` in `staging`/`prod` or when `NotificationProvider=sns`). Enabling real SMS/email notifications requires DLT sender compliance and explicit budget opt-in.
+3. **Preview APK vs Live Background Location / Browser UI Run:** Physical Android verification on `A015` verified Cognito persistence, Account, Contacts, FCM token registration, live SNS push delivery, and Sign-Out cleanup on the EAS Preview APK (`910b2f33-c8f0-484d-b15f-320bee839bf5`). Long-duration OS screen-lock background GPS (`startLocationUpdatesAsync`) and interactive browser Web UI clicks against `nightshield-dev` can still be run manually at any time (`frontend/.env` is wired).

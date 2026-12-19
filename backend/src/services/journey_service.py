@@ -344,11 +344,11 @@ class JourneyService:
             return self._to_response(journey)
 
         now_iso = self._clock.utc_now_iso()
-        next_version = journey.version + 1
+        # Preserve lifecycle version on privacy-consent toggles so active EventBridge
+        # reminder, deadline, and escalation schedules stay valid for the current check-in.
         updated = journey.model_copy(
             update={
                 "location_sharing_enabled": enabled,
-                "version": next_version,
                 "updated_at": now_iso,
             }
         )
@@ -361,7 +361,7 @@ class JourneyService:
                 if enabled
                 else "Location sharing consent revoked."
             ),
-            metadata={"enabled": enabled, "version": next_version},
+            metadata={"enabled": enabled, "version": journey.version},
             occurred_at=now_iso,
         )
         saved = self._journeys.transition_journey(

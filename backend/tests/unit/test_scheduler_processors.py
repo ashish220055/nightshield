@@ -178,3 +178,36 @@ def test_stale_schedule_cannot_affect_newer_checkin_or_safe_journey() -> None:
 
     journey_service.mark_safe_arrival(user.user_id, created.journey_id)
     assert checkin_service.process_reminder_event(rem2)["stale_ignored"] is True
+
+
+def test_location_consent_toggle_does_not_invalidate_scheduled_deadline() -> None:
+    journey_service, checkin_service, _, clock, user, contact_id = _setup()
+
+    created = journey_service.create_journey(
+        user,
+        CreateJourneyRequest(
+            destination_label="Home",
+            expected_arrival_at=clock.utc_now() + timedelta(hours=2),
+            checkin_interval_seconds=900,
+            grace_period_seconds=180,
+            contact_ids=[contact_id],
+            location_sharing_enabled=True,
+        ),
+    )
+    assert created.current_checkin is not None
+
+    journey_service.update_location_consent(user.user_id, created.journey_id, enabled=False)
+    clock.advance(905)
+    res = checkin_service.process_deadline_event(
+        ScheduledEventPayload(
+            event_id="evt-dl-consent-1",
+            journey_id=created.journey_id,
+            checkin_id=created.current_checkin.checkin_id,
+            expected_journey_version=created.version,
+            event_type="CHECKIN_DEADLINE",
+            scheduled_for=created.current_checkin.due_at,
+        )
+    )
+    assert res["processed"] is True
+    assert res["stale_ignored"] is False
+    assert journey_service.get_journey(user.user_id, created.journey_id).status == "OVERDUE"

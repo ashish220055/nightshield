@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from datetime import UTC, datetime
 
-from src.handlers.contacts import contacts_handler
+from src.handlers.contacts import build_default_contact_service, contacts_handler
 from src.integrations.mocks import MockContactVerificationAdapter
 from src.repositories.memory_contact_repository import InMemoryContactRepository
 from src.repositories.memory_user_repository import InMemoryUserRepository
@@ -129,3 +129,16 @@ def test_contacts_handler_rejects_unauthenticated_and_invalid_payloads() -> None
     )
     assert bad["statusCode"] == 422
     assert json.loads(bad["body"])["error"]["code"] == "VALIDATION_ERROR"
+
+
+def test_build_default_contact_service_uses_dev_mock_otp_only_when_set() -> None:
+    dev_settings = Settings.model_validate(
+        {"app_env": "dev", "notification_provider": "mock", "dev_mock_contact_otp": "123456"}
+    )
+    dev_svc = build_default_contact_service(dev_settings)
+    assert dev_svc._otp_generator() == "123456"
+
+    default_settings = Settings.model_validate({"app_env": "prod", "notification_provider": "mock"})
+    default_svc = build_default_contact_service(default_settings)
+    generated = default_svc._otp_generator()
+    assert len(generated) == 6 and generated.isdigit()

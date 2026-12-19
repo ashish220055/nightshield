@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+from decimal import Decimal
 from typing import Any
 from uuid import uuid4
 
@@ -44,6 +45,13 @@ def extract_request_id(event: dict[str, Any]) -> str:
     return f"req-{uuid4()}"
 
 
+def _json_default(value: Any) -> Any:
+    """Convert DynamoDB Decimal instances cleanly during JSON serialization."""
+    if isinstance(value, Decimal):
+        return int(value) if value == int(value) else float(value)
+    raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
+
+
 def json_response(
     status_code: int,
     body: dict[str, Any],
@@ -61,7 +69,7 @@ def json_response(
     return {
         "statusCode": status_code,
         "headers": headers,
-        "body": json.dumps(body),
+        "body": json.dumps(body, default=_json_default),
     }
 
 
