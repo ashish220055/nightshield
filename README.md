@@ -8,14 +8,14 @@ Travellers create journeys with check-in intervals, grace periods, and verified 
 
 ---
 
-## Current Status: Production-Ready (`v1.0.0`) — Live Web PWA (`https://nightshield.amplify.app`), `nightshield-prod` + `nightshield-dev` (`ap-southeast-2`), & EAS Android Builds
+## Current Status: Production-Ready (`v1.0.0` + M11 Contact App Push & SES Email) — Live Web PWA (`https://nightshield.amplify.app`), `nightshield-prod` (`ap-southeast-2`), & EAS Android Builds
 
 - **Live Web PWA:** `https://nightshield.amplify.app` (AWS Amplify Gen 3, HTTPS, SPA fallback)
-- **Target AWS Region:** `ap-southeast-2` (Sydney; project single-Region deployment; `nightshield-prod` with `EnablePitr=true`, `LogRetentionDays=30`, `DevMockContactOtp=""`, `NotificationProvider=mock`)
+- **Target AWS Region:** `ap-southeast-2` (Sydney; project single-Region deployment; `nightshield-prod` with `EnablePitr=true`, `LogRetentionDays=30`, `DevMockContactOtp=""`, `NotificationProvider=mock`, `EnableRealSms=false`, `EmailProvider=ses`)
 - **Web Frontend Stack (`frontend/`):** React, TypeScript, Vite, React Router, TanStack Query, Cognito / Mock Auth, Responsive PWA
 - **Android Mobile Stack (`mobile/`):** React Native, Expo, TypeScript, Expo Router, `expo-secure-store`, `expo-notifications`, `expo-location`, EAS Build
-- **Backend Stack:** Python 3.12, AWS Lambda, API Gateway HTTP API (Cognito JWT Authorizer), Amazon Cognito, DynamoDB (`Users`, `TrustedContacts`, `Journeys`, `CheckIns`, `JourneyEvents`, `NotificationOutbox`, `ShareLinks`, `JourneyLocations`, `IdempotencyRecords`), EventBridge Scheduler, SQS + DLQ, SNS (mocked by default), CloudWatch
-- **IaC & CI/CD:** AWS SAM (`infra/template.yaml`), GitHub Actions
+- **Backend Stack:** Python 3.12, AWS Lambda, API Gateway HTTP API (Cognito JWT Authorizer), Amazon Cognito, DynamoDB (`Users` + `EmailIndex`, `TrustedContacts` + `ContactEmailIndex`, `Journeys`, `CheckIns`, `JourneyEvents`, `NotificationOutbox`, `ShareLinks`, `JourneyLocations`, `IdempotencyRecords`, `DeviceTokens`), EventBridge Scheduler, SQS + DLQ, Amazon SES v2 (`EMAIL` OTP & alerts), AWS SNS (`GCM`/`FCM` contact & traveller push; SMS mocked), CloudWatch
+- **IaC & CI/CD:** AWS SAM (`infra/template.yaml`), GitHub Actions (`.github/workflows/deploy.yml` via OIDC)
 
 ---
 

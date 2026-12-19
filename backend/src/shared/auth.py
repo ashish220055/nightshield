@@ -62,7 +62,7 @@ def _decode_local_token(token: str, clock: Clock) -> AuthenticatedUser:
     name = claims.get("name")
     return AuthenticatedUser(
         user_id=sub.strip(),
-        email=email.strip() if isinstance(email, str) and email.strip() else None,
+        email=email.strip().lower() if isinstance(email, str) and email.strip() else None,
         display_name=name.strip() if isinstance(name, str) and name.strip() else None,
     )
 
@@ -91,7 +91,9 @@ def extract_authenticated_user(
                         return AuthenticatedUser(
                             user_id=sub.strip(),
                             email=(
-                                email.strip() if isinstance(email, str) and email.strip() else None
+                                email.strip().lower()
+                                if isinstance(email, str) and email.strip()
+                                else None
                             ),
                             display_name=(
                                 name.strip() if isinstance(name, str) and name.strip() else None

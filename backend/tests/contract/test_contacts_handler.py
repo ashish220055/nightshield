@@ -19,6 +19,7 @@ def _auth_event(
     path: str,
     *,
     sub: str = "user-sub-1",
+    email: str = "u@example.com",
     body: dict[str, object] | None = None,
     path_params: dict[str, str] | None = None,
 ) -> dict[str, object]:
@@ -31,7 +32,7 @@ def _auth_event(
         "requestContext": {
             "requestId": "req-cnt-1",
             "http": {"method": method, "path": path},
-            "authorizer": {"jwt": {"claims": {"sub": sub, "email": "u@example.com"}}},
+            "authorizer": {"jwt": {"claims": {"sub": sub, "email": email}}},
         },
     }
 
@@ -142,3 +143,70 @@ def test_build_default_contact_service_uses_dev_mock_otp_only_when_set() -> None
     default_svc = build_default_contact_service(default_settings)
     generated = default_svc._otp_generator()
     assert len(generated) == 6 and generated.isdigit()
+
+
+def test_contacts_handler_incoming_invite_accept_and_decline_contract() -> None:
+    clock = FrozenClock(datetime(2026, 12, 20, 2, 0, 0, tzinfo=UTC))
+    service = ContactService(
+        contact_repository=InMemoryContactRepository(),
+        user_repository=InMemoryUserRepository(),
+        verification_adapter=MockContactVerificationAdapter(),
+        clock=clock,
+    )
+    settings = Settings.model_validate({"app_env": "prod"})
+
+    created_resp = contacts_handler(
+        _auth_event(
+            "POST",
+            "/api/v1/contacts",
+            sub="owner-1",
+            email="owner@example.com",
+            body={
+                "name": "Friend",
+                "email": "friend@example.com",
+                "notification_channels": ["EMAIL"],
+            },
+        ),
+        service=service,
+        settings=settings,
+    )
+    assert created_resp["statusCode"] == 201
+    contact_id = json.loads(created_resp["body"])["contact_id"]
+
+    invites_resp = contacts_handler(
+        _auth_event("GET", "/api/v1/contacts/invites", sub="friend-1", email="friend@example.com"),
+        service=service,
+        settings=settings,
+    )
+    assert invites_resp["statusCode"] == 200
+    assert len(json.loads(invites_resp["body"])["items"]) == 1
+
+    accept_resp = contacts_handler(
+        _auth_event(
+            "POST",
+            f"/api/v1/contacts/invites/owner-1/{contact_id}/accept",
+            sub="friend-1",
+            email="friend@example.com",
+            path_params={"ownerUserId": "owner-1", "contactId": contact_id},
+        ),
+        service=service,
+        settings=settings,
+    )
+    assert accept_resp["statusCode"] == 200
+    accepted = json.loads(accept_resp["body"])
+    assert accepted["verification_status"] == "VERIFIED"
+    assert accepted["app_push_linked"] is True
+
+    decline_resp = contacts_handler(
+        _auth_event(
+            "POST",
+            f"/api/v1/contacts/invites/owner-1/{contact_id}/decline",
+            sub="friend-1",
+            email="friend@example.com",
+            path_params={"ownerUserId": "owner-1", "contactId": contact_id},
+        ),
+        service=service,
+        settings=settings,
+    )
+    assert decline_resp["statusCode"] == 200
+    assert json.loads(decline_resp["body"])["verification_status"] == "REVOKED"

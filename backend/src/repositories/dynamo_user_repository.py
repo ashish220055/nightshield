@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 import boto3
+from boto3.dynamodb.conditions import Key
 from botocore.exceptions import ClientError
 
 from src.models.health import DependencyCheck
@@ -26,6 +27,20 @@ class DynamoUserRepository:
         if not item:
             return None
         return UserProfile.model_validate(item)
+
+    def get_by_email(self, email: str) -> UserProfile | None:
+        normalized = email.strip().lower()
+        if not normalized:
+            return None
+        response = self._table.query(
+            IndexName="EmailIndex",
+            KeyConditionExpression=Key("email").eq(normalized),
+            Limit=1,
+        )
+        items = response.get("Items", [])
+        if not items:
+            return None
+        return UserProfile.model_validate(items[0])
 
     def create_if_absent(self, profile: UserProfile) -> UserProfile:
         item = profile.model_dump(exclude_none=True)

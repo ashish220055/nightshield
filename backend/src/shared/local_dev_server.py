@@ -88,6 +88,7 @@ _LOCAL_NOTIFICATION_SERVICE = NotificationService(
     user_repository=_LOCAL_USER_REPOSITORY,
     queue=_LOCAL_OUTBOX_QUEUE,
     provider=_LOCAL_NOTIFICATION_PROVIDER,
+    device_service=_LOCAL_DEVICE_SERVICE,
     clock=_LOCAL_CLOCK,
 )
 _LOCAL_CHECKIN_SERVICE = CheckInService(
@@ -124,6 +125,9 @@ _LOCAL_SHARE_SERVICE = ShareService(
     clock=_LOCAL_CLOCK,
 )
 
+_CONTACT_INVITE_ACTION_PATTERN = re.compile(
+    r"^/api/v1/contacts/invites/([^/]+)/([^/]+)/(accept|decline)$"
+)
 _CONTACT_VERIFY_PATTERN = re.compile(r"^/api/v1/contacts/([^/]+)/verify$")
 _CONTACT_ITEM_PATTERN = re.compile(r"^/api/v1/contacts/([^/]+)$")
 _JOURNEY_SUB_PATTERN = re.compile(
@@ -340,6 +344,7 @@ def _resolve_route(method: str, path: str) -> tuple[HandlerFn | None, dict[str, 
         ("PATCH", "/api/v1/me"): _local_me_handler,
         ("POST", "/api/v1/me/devices"): _local_me_handler,
         ("GET", "/api/v1/contacts"): _local_contacts_handler,
+        ("GET", "/api/v1/contacts/invites"): _local_contacts_handler,
         ("POST", "/api/v1/contacts"): _local_contacts_handler,
         ("GET", "/api/v1/journeys"): _local_journeys_handler,
         ("POST", "/api/v1/journeys"): _local_journeys_handler,
@@ -353,6 +358,12 @@ def _resolve_route(method: str, path: str) -> tuple[HandlerFn | None, dict[str, 
         return static_routes[(method, path)], {}
 
     if method == "POST":
+        invite_action_match = _CONTACT_INVITE_ACTION_PATTERN.match(path)
+        if invite_action_match:
+            return _local_contacts_handler, {
+                "ownerUserId": invite_action_match.group(1),
+                "contactId": invite_action_match.group(2),
+            }
         verify_match = _CONTACT_VERIFY_PATTERN.match(path)
         if verify_match:
             return _local_contacts_handler, {"id": verify_match.group(1)}

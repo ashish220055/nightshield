@@ -84,3 +84,8 @@ def test_sam_template_enforces_core_security_and_cost_settings() -> None:
     assert "RegisterDevice:" in content
     assert "DeleteDevice:" in content
     assert "SnsFcmPlatformApplicationArn:" in content
+    assert "EmailIndex" in content
+    assert "ContactEmailIndex" in content
+    assert "EmailProvider:" in content
+    assert "SesFromAddress:" in content
+    assert "ses:SendEmail" in content

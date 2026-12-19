@@ -12,13 +12,20 @@ from src.integrations.interfaces import ContactVerificationAdapter
 from src.models.contact import (
     ContactResponse,
     CreateContactRequest,
+    IncomingContactInviteResponse,
     NotificationChannel,
     TrustedContact,
     VerifyContactRequest,
 )
 from src.repositories.interfaces import ContactRepository, UserRepository
 from src.shared.clock import Clock, SystemClock
-from src.shared.errors import ConflictError, NotFoundError, RateLimitedError, ValidationAppError
+from src.shared.errors import (
+    ConflictError,
+    ForbiddenError,
+    NotFoundError,
+    RateLimitedError,
+    ValidationAppError,
+)
 
 
 def default_otp_generator() -> str:
@@ -141,12 +148,114 @@ class ContactService:
             )
             raise ValidationAppError("Invalid verification code.")
 
+        linked_user_id: str | None = None
+        next_channels: list[NotificationChannel] | None = None
+        if contact.email:
+            matched_user = self._users.get_by_email(contact.email)
+            if matched_user is not None:
+                linked_user_id = matched_user.user_id
+                next_channels = self._with_push_channel(contact.notification_channels)
+
         verified = self._contacts.mark_verified(
             user_id,
             contact_id,
             verified_at=self._clock.utc_now_iso(),
+            linked_user_id=linked_user_id,
+            notification_channels=next_channels,
         )
         return ContactResponse.from_record(verified)
+
+    def list_incoming_invites(
+        self,
+        caller_user_id: str,
+        caller_email: str | None,
+    ) -> list[IncomingContactInviteResponse]:
+        normalized_email = self._resolve_caller_email(caller_user_id, caller_email)
+        matches = self._contacts.list_by_email(normalized_email)
+        invites: list[IncomingContactInviteResponse] = []
+        for record in matches:
+            if record.verification_status == "REVOKED":
+                continue
+            owner = self._users.get_by_id(record.user_id)
+            traveller_name = (
+                owner.display_name.strip()
+                if owner is not None and owner.display_name.strip()
+                else "A NightShield traveller"
+            )
+            invites.append(
+                IncomingContactInviteResponse.from_record(
+                    record,
+                    traveller_display_name=traveller_name,
+                )
+            )
+        return invites
+
+    def accept_invite(
+        self,
+        caller_user_id: str,
+        caller_email: str | None,
+        *,
+        owner_user_id: str,
+        contact_id: str,
+    ) -> IncomingContactInviteResponse:
+        normalized_email = self._resolve_caller_email(caller_user_id, caller_email)
+        record = self._contacts.get_by_id(owner_user_id, contact_id)
+        if record is None:
+            raise NotFoundError("Trusted contact invitation not found.")
+        if not record.email or record.email.strip().lower() != normalized_email:
+            raise ForbiddenError("You are not authorized to accept this contact invitation.")
+        if record.verification_status == "REVOKED":
+            raise ConflictError("This contact invitation was revoked or declined.")
+
+        channels = self._with_push_channel(record.notification_channels)
+        updated = self._contacts.mark_verified(
+            owner_user_id,
+            contact_id,
+            verified_at=self._clock.utc_now_iso(),
+            linked_user_id=caller_user_id,
+            notification_channels=channels,
+        )
+        owner = self._users.get_by_id(owner_user_id)
+        traveller_name = (
+            owner.display_name.strip()
+            if owner is not None and owner.display_name.strip()
+            else "A NightShield traveller"
+        )
+        return IncomingContactInviteResponse.from_record(
+            updated,
+            traveller_display_name=traveller_name,
+        )
+
+    def decline_invite(
+        self,
+        caller_user_id: str,
+        caller_email: str | None,
+        *,
+        owner_user_id: str,
+        contact_id: str,
+    ) -> IncomingContactInviteResponse:
+        normalized_email = self._resolve_caller_email(caller_user_id, caller_email)
+        record = self._contacts.get_by_id(owner_user_id, contact_id)
+        if record is None:
+            raise NotFoundError("Trusted contact invitation not found.")
+        if not record.email or record.email.strip().lower() != normalized_email:
+            raise ForbiddenError("You are not authorized to decline this contact invitation.")
+
+        updated = self._contacts.mark_declined(
+            owner_user_id,
+            contact_id,
+            updated_at=self._clock.utc_now_iso(),
+        )
+        owner = self._users.get_by_id(owner_user_id)
+        traveller_name = (
+            owner.display_name.strip()
+            if owner is not None and owner.display_name.strip()
+            else "A NightShield traveller"
+        )
+        return IncomingContactInviteResponse.from_record(
+            updated,
+            traveller_display_name=traveller_name,
+        )
 
     def delete_contact(self, user_id: str, contact_id: str) -> None:
         contact = self._contacts.get_by_id(user_id, contact_id)
@@ -172,12 +281,28 @@ class ContactService:
 
         self._contacts.delete(user_id, contact_id)
 
+    def _resolve_caller_email(self, caller_user_id: str, caller_email: str | None) -> str:
+        if caller_email and caller_email.strip():
+            return caller_email.strip().lower()
+        profile = self._users.get_by_id(caller_user_id)
+        if profile is not None and profile.email and profile.email.strip():
+            return profile.email.strip().lower()
+        raise ValidationAppError("Verified email is required to manage contact invitations.")
+
+    @staticmethod
+    def _with_push_channel(channels: list[NotificationChannel]) -> list[NotificationChannel]:
+        if "PUSH" in channels:
+            return list(channels)
+        return [*channels, "PUSH"]
+
     @staticmethod
     def _select_verification_destination(
         request: CreateContactRequest,
     ) -> tuple[NotificationChannel, str]:
         if "EMAIL" in request.notification_channels and request.email:
             return "EMAIL", request.email
+        if "PUSH" in request.notification_channels and request.email:
+            return "PUSH", request.email
         if "SMS" in request.notification_channels and request.phone_e164:
             return "SMS", request.phone_e164
         raise ValidationAppError("A verified notification channel destination is required.")

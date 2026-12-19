@@ -2,6 +2,8 @@ import { apiFetch } from "./apiClient";
 import type {
   ContactListResponse,
   CreateContactRequest,
+  IncomingContactInvite,
+  IncomingContactInviteListResponse,
   MockVerificationChallenge,
   TrustedContact,
 } from "../types/api";
@@ -43,6 +45,32 @@ export function deleteContact(
       method: "DELETE",
       token,
     },
+  );
+}
+
+export function listIncomingInvites(token: string): Promise<IncomingContactInviteListResponse> {
+  return apiFetch<IncomingContactInviteListResponse>("/api/v1/contacts/invites", { token });
+}
+
+export function acceptContactInvite(
+  token: string,
+  ownerUserId: string,
+  contactId: string,
+): Promise<IncomingContactInvite> {
+  return apiFetch<IncomingContactInvite>(
+    `/api/v1/contacts/invites/${encodeURIComponent(ownerUserId)}/${encodeURIComponent(contactId)}/accept`,
+    { method: "POST", token },
+  );
+}
+
+export function declineContactInvite(
+  token: string,
+  ownerUserId: string,
+  contactId: string,
+): Promise<IncomingContactInvite> {
+  return apiFetch<IncomingContactInvite>(
+    `/api/v1/contacts/invites/${encodeURIComponent(ownerUserId)}/${encodeURIComponent(contactId)}/decline`,
+    { method: "POST", token },
   );
 }
 

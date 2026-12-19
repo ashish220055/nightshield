@@ -3,10 +3,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../app/authContextDef";
 import { ApiError } from "../services/apiClient";
 import {
+  acceptContactInvite,
   createContact,
+  declineContactInvite,
   deleteContact,
   fetchMockVerifications,
   listContacts,
+  listIncomingInvites,
   verifyContact,
 } from "../services/contactService";
 import type { NotificationChannel } from "../types/api";
@@ -21,6 +24,7 @@ export function ContactsPage() {
   const [email, setEmail] = useState("");
   const [phoneE164, setPhoneE164] = useState("");
   const [useEmail, setUseEmail] = useState(true);
+  const [usePush, setUsePush] = useState(true);
   const [useSms, setUseSms] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -34,6 +38,12 @@ export function ContactsPage() {
     enabled: Boolean(token),
   });
 
+  const invitesQuery = useQuery({
+    queryKey: ["contact-invites", session?.userId],
+    queryFn: () => listIncomingInvites(token),
+    enabled: Boolean(token),
+  });
+
   const mockInboxQuery = useQuery({
     queryKey: ["mock-verifications"],
     queryFn: fetchMockVerifications,
@@ -44,6 +54,7 @@ export function ContactsPage() {
     mutationFn: () => {
       const channels: NotificationChannel[] = [];
       if (useEmail) channels.push("EMAIL");
+      if (usePush) channels.push("PUSH");
       if (useSms) channels.push("SMS");
       return createContact(token, {
         name: name.trim(),
@@ -96,10 +107,26 @@ export function ContactsPage() {
     },
   });
 
+  const acceptInviteMutation = useMutation({
+    mutationFn: ({ ownerUserId, contactId }: { ownerUserId: string; contactId: string }) =>
+      acceptContactInvite(token, ownerUserId, contactId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["contact-invites", session?.userId] });
+    },
+  });
+
+  const declineInviteMutation = useMutation({
+    mutationFn: ({ ownerUserId, contactId }: { ownerUserId: string; contactId: string }) =>
+      declineContactInvite(token, ownerUserId, contactId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["contact-invites", session?.userId] });
+    },
+  });
+
   function handleAddContact(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!useEmail && !useSms) {
-      setFormError("Select at least one notification channel (EMAIL or SMS).");
+    if (!useEmail && !usePush && !useSms) {
+      setFormError("Select at least one notification channel (Email, App Push, or SMS).");
       return;
     }
     setFormError(null);
@@ -107,6 +134,7 @@ export function ContactsPage() {
   }
 
   const contacts = contactsQuery.data?.items ?? [];
+  const invites = invitesQuery.data?.items ?? [];
 
   return (
     <div className="ns-grid" style={{ gap: "1.25rem" }}>
@@ -216,7 +244,7 @@ export function ContactsPage() {
               <input
                 className="ns-input"
                 type="email"
-                required={useEmail}
+                required={useEmail || usePush}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="priya@example.com"
@@ -236,7 +264,7 @@ export function ContactsPage() {
             </label>
           </div>
 
-          <div style={{ display: "flex", gap: "1.25rem", alignItems: "center" }}>
+          <div style={{ display: "flex", gap: "1.25rem", alignItems: "center", flexWrap: "wrap" }}>
             <label style={{ display: "inline-flex", gap: "0.4rem", alignItems: "center" }}>
               <input
                 type="checkbox"
@@ -244,6 +272,14 @@ export function ContactsPage() {
                 onChange={(e) => setUseEmail(e.target.checked)}
               />
               <span>Notify via Email</span>
+            </label>
+            <label style={{ display: "inline-flex", gap: "0.4rem", alignItems: "center" }}>
+              <input
+                type="checkbox"
+                checked={usePush}
+                onChange={(e) => setUsePush(e.target.checked)}
+              />
+              <span>Notify via App Push (FCM)</span>
             </label>
             <label style={{ display: "inline-flex", gap: "0.4rem", alignItems: "center" }}>
               <input
@@ -327,7 +363,10 @@ export function ContactsPage() {
                   </div>
                 </div>
 
-                <div style={{ display: "flex", gap: "0.6rem", alignItems: "center" }}>
+                <div style={{ display: "flex", gap: "0.6rem", alignItems: "center", flexWrap: "wrap" }}>
+                  {contact.app_push_linked && (
+                    <span className="ns-badge ns-badge-ok">APP PUSH LINKED</span>
+                  )}
                   <span
                     className={`ns-badge ${
                       contact.verification_status === "VERIFIED" ? "ns-badge-ok" : "ns-badge-warn"
@@ -394,6 +433,82 @@ export function ContactsPage() {
           ))}
         </div>
       </section>
+
+      {invites.length > 0 && (
+        <section className="ns-card" aria-labelledby="contact-invites-heading">
+          <h2 id="contact-invites-heading" style={{ marginTop: 0, fontSize: "1.125rem" }}>
+            Incoming Trusted Contact Invites ({invites.length})
+          </h2>
+          <p className="ns-muted">
+            Travellers listed your email as a trusted contact. Accept to receive instant app push
+            and email safety alerts.
+          </p>
+          <div className="ns-grid" style={{ gap: "0.9rem" }}>
+            {invites.map((invite) => (
+              <article
+                key={`${invite.owner_user_id}:${invite.contact_id}`}
+                style={{
+                  padding: "1rem",
+                  borderRadius: "var(--ns-radius-sm)",
+                  border: "1px solid var(--ns-border)",
+                  backgroundColor: "var(--ns-bg-primary)",
+                }}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: "1rem",
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <div>
+                    <strong>{invite.traveller_display_name}</strong>
+                    {invite.relationship && (
+                      <span className="ns-muted"> &middot; {invite.relationship}</span>
+                    )}
+                    <div className="ns-muted" style={{ fontSize: "0.9rem" }}>
+                      Status: {invite.verification_status} (
+                      {invite.notification_channels.join(", ")})
+                    </div>
+                  </div>
+                  <div style={{ display: "flex", gap: "0.6rem", alignItems: "center" }}>
+                    {invite.verification_status === "PENDING" && (
+                      <button
+                        type="button"
+                        className="ns-button ns-button-primary"
+                        disabled={acceptInviteMutation.isPending}
+                        onClick={() =>
+                          acceptInviteMutation.mutate({
+                            ownerUserId: invite.owner_user_id,
+                            contactId: invite.contact_id,
+                          })
+                        }
+                      >
+                        Accept Invite
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="ns-button"
+                      disabled={declineInviteMutation.isPending}
+                      onClick={() =>
+                        declineInviteMutation.mutate({
+                          ownerUserId: invite.owner_user_id,
+                          contactId: invite.contact_id,
+                        })
+                      }
+                    >
+                      Decline
+                    </button>
+                  </div>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

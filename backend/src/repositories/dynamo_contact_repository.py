@@ -8,7 +8,7 @@ import boto3
 from boto3.dynamodb.conditions import Key
 from botocore.exceptions import ClientError
 
-from src.models.contact import TrustedContact
+from src.models.contact import NotificationChannel, TrustedContact
 from src.shared.errors import ConflictError, NotFoundError
 
 
@@ -24,6 +24,18 @@ class DynamoContactRepository:
         response = self._table.query(
             KeyConditionExpression=Key("user_id").eq(user_id),
             ConsistentRead=True,
+        )
+        items = [TrustedContact.model_validate(item) for item in response.get("Items", [])]
+        items.sort(key=lambda item: item.created_at)
+        return items
+
+    def list_by_email(self, email: str) -> list[TrustedContact]:
+        normalized = email.strip().lower()
+        if not normalized:
+            return []
+        response = self._table.query(
+            IndexName="ContactEmailIndex",
+            KeyConditionExpression=Key("email").eq(normalized),
         )
         items = [TrustedContact.model_validate(item) for item in response.get("Items", [])]
         items.sort(key=lambda item: item.created_at)
@@ -88,30 +100,73 @@ class DynamoContactRepository:
         contact_id: str,
         *,
         verified_at: str,
+        linked_user_id: str | None = None,
+        notification_channels: list[NotificationChannel] | None = None,
+    ) -> TrustedContact:
+        set_clauses = [
+            "verification_status = :verified",
+            "verified_at = if_not_exists(verified_at, :verified_at)",
+            "updated_at = :verified_at",
+        ]
+        expr_values: dict[str, Any] = {
+            ":verified": "VERIFIED",
+            ":verified_at": verified_at,
+        }
+        if linked_user_id is not None:
+            set_clauses.append("linked_user_id = :linked_user_id")
+            expr_values[":linked_user_id"] = linked_user_id
+            # Invite acceptance may link an already-verified contact idempotently.
+            condition = "attribute_exists(contact_id) AND verification_status <> :revoked"
+            expr_values[":revoked"] = "REVOKED"
+        else:
+            condition = "attribute_exists(contact_id) AND verification_status = :pending"
+            expr_values[":pending"] = "PENDING"
+        if notification_channels is not None:
+            set_clauses.append("notification_channels = :channels")
+            expr_values[":channels"] = notification_channels
+
+        try:
+            response = self._table.update_item(
+                Key={"user_id": user_id, "contact_id": contact_id},
+                UpdateExpression=(
+                    f"SET {', '.join(set_clauses)} "
+                    "REMOVE verification_code_hash, verification_expires_at_epoch"
+                ),
+                ConditionExpression=condition,
+                ExpressionAttributeValues=expr_values,
+                ReturnValues="ALL_NEW",
+            )
+            return TrustedContact.model_validate(response["Attributes"])
+        except ClientError as exc:
+            if exc.response.get("Error", {}).get("Code") == "ConditionalCheckFailedException":
+                raise ConflictError("Contact is already verified, revoked, or not found.") from exc
+            raise
+
+    def mark_declined(
+        self,
+        user_id: str,
+        contact_id: str,
+        *,
+        updated_at: str,
     ) -> TrustedContact:
         try:
             response = self._table.update_item(
                 Key={"user_id": user_id, "contact_id": contact_id},
                 UpdateExpression=(
-                    "SET verification_status = :verified, "
-                    "verified_at = :verified_at, "
-                    "updated_at = :verified_at "
-                    "REMOVE verification_code_hash, verification_expires_at_epoch"
+                    "SET verification_status = :revoked, updated_at = :updated_at "
+                    "REMOVE linked_user_id, verification_code_hash, verification_expires_at_epoch"
                 ),
-                ConditionExpression=(
-                    "attribute_exists(contact_id) AND verification_status = :pending"
-                ),
+                ConditionExpression="attribute_exists(contact_id)",
                 ExpressionAttributeValues={
-                    ":verified": "VERIFIED",
-                    ":verified_at": verified_at,
-                    ":pending": "PENDING",
+                    ":revoked": "REVOKED",
+                    ":updated_at": updated_at,
                 },
                 ReturnValues="ALL_NEW",
             )
             return TrustedContact.model_validate(response["Attributes"])
         except ClientError as exc:
             if exc.response.get("Error", {}).get("Code") == "ConditionalCheckFailedException":
-                raise ConflictError("Contact is already verified or not found.") from exc
+                raise NotFoundError("Trusted contact not found.") from exc
             raise
 
     def delete(self, user_id: str, contact_id: str) -> bool:

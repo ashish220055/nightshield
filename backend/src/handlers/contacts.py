@@ -7,8 +7,15 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from src.integrations.interfaces import ContactVerificationAdapter
 from src.integrations.mocks import MockContactVerificationAdapter
-from src.models.contact import ContactListResponse, CreateContactRequest, VerifyContactRequest
+from src.integrations.ses_provider import SesContactVerificationAdapter
+from src.models.contact import (
+    ContactListResponse,
+    CreateContactRequest,
+    IncomingContactInviteListResponse,
+    VerifyContactRequest,
+)
 from src.repositories.dynamo_contact_repository import DynamoContactRepository
 from src.repositories.dynamo_user_repository import DynamoUserRepository
 from src.services.contact_service import ContactService, default_otp_generator
@@ -24,6 +31,15 @@ def build_default_contact_service(settings: Settings) -> ContactService:
     """Construct ContactService backed by DynamoDB and configured verification adapter."""
     fixed_otp = settings.dev_mock_contact_otp.strip()
     otp_generator = (lambda: fixed_otp) if fixed_otp else default_otp_generator
+    verification_adapter: ContactVerificationAdapter
+    if settings.email_provider == "ses":
+        verification_adapter = SesContactVerificationAdapter(
+            from_address=settings.ses_from_address,
+            region=settings.aws_region,
+        )
+    else:
+        verification_adapter = MockContactVerificationAdapter()
+
     return ContactService(
         contact_repository=DynamoContactRepository(
             table_name=settings.trusted_contacts_table_name,
@@ -33,7 +49,7 @@ def build_default_contact_service(settings: Settings) -> ContactService:
             table_name=settings.users_table_name,
             region=settings.aws_region,
         ),
-        verification_adapter=MockContactVerificationAdapter(),
+        verification_adapter=verification_adapter,
         clock=SystemClock(),
         otp_generator=otp_generator,
         max_contacts_per_user=settings.max_contacts_per_user,
@@ -68,6 +84,19 @@ def _extract_contact_id(event: dict[str, Any], raw_path: str) -> str | None:
     return None
 
 
+def _extract_invite_params(event: dict[str, Any], raw_path: str) -> tuple[str, str] | None:
+    path_params = event.get("pathParameters")
+    if isinstance(path_params, dict):
+        owner_id = path_params.get("ownerUserId")
+        contact_id = path_params.get("contactId")
+        if isinstance(owner_id, str) and isinstance(contact_id, str):
+            return owner_id, contact_id
+    parts = [part for part in raw_path.split("/") if part]
+    if len(parts) == 7 and parts[:4] == ["api", "v1", "contacts", "invites"]:
+        return parts[4], parts[5]
+    return None
+
+
 def contacts_handler(
     event: dict[str, Any],
     context: Any = None,
@@ -98,6 +127,61 @@ def contacts_handler(
                 ContactListResponse(items=items).model_dump(),
                 request_id=request_id,
             )
+
+        if method == "GET" and raw_path == "/api/v1/contacts/invites":
+            invites = contact_service.list_incoming_invites(
+                auth_user.user_id,
+                auth_user.email,
+            )
+            log_event(
+                logger,
+                logging.INFO,
+                "contacts.invites_listed",
+                request_id=request_id,
+                outcome="ok",
+            )
+            return json_response(
+                200,
+                IncomingContactInviteListResponse(items=invites).model_dump(),
+                request_id=request_id,
+            )
+
+        invite_params = _extract_invite_params(event, raw_path)
+        if method == "POST" and invite_params is not None and raw_path.endswith("/accept"):
+            owner_user_id, invite_contact_id = invite_params
+            accepted = contact_service.accept_invite(
+                auth_user.user_id,
+                auth_user.email,
+                owner_user_id=owner_user_id,
+                contact_id=invite_contact_id,
+            )
+            log_event(
+                logger,
+                logging.INFO,
+                "contacts.invite_accepted",
+                request_id=request_id,
+                contact_id=invite_contact_id,
+                outcome="ok",
+            )
+            return json_response(200, accepted.model_dump(), request_id=request_id)
+
+        if method == "POST" and invite_params is not None and raw_path.endswith("/decline"):
+            owner_user_id, invite_contact_id = invite_params
+            declined = contact_service.decline_invite(
+                auth_user.user_id,
+                auth_user.email,
+                owner_user_id=owner_user_id,
+                contact_id=invite_contact_id,
+            )
+            log_event(
+                logger,
+                logging.INFO,
+                "contacts.invite_declined",
+                request_id=request_id,
+                contact_id=invite_contact_id,
+                outcome="ok",
+            )
+            return json_response(200, declined.model_dump(), request_id=request_id)
 
         if method == "POST" and raw_path == "/api/v1/contacts":
             payload = parse_json_body(event)

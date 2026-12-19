@@ -21,7 +21,8 @@ where expiry semantics are appropriate.
 
 ## 2. Users
 
-**Partition key:** `user_id` (Cognito `sub`).
+**Partition key:** `user_id` (Cognito `sub`).  
+**GSI1 (`EmailIndex`):** `email` (partition) — used strictly for consent-gated contact linking and verification; never exposed for unconsented account enumeration.
 
   Attribute        Type     Notes
   ---------------- -------- ---------------------------------------
@@ -41,7 +42,8 @@ DynamoDB.
 ## 3. TrustedContacts
 
 **Partition key:** `user_id`\
-**Sort key:** `contact_id`
+**Sort key:** `contact_id`\
+**GSI1 (`ContactEmailIndex`):** `email` (partition) + `created_at` (sort) — used to list incoming trusted-contact invitations for the authenticated caller's verified `email`.
 
   Attribute                 Type     Notes
   ------------------------- -------- ----------------------------------
@@ -49,11 +51,12 @@ DynamoDB.
   `contact_id`              string   UUID
   `name`                    string   Display name
   `phone_e164`              string   Required for SMS
-  `email`                   string   Optional
+  `email`                   string   Required for EMAIL / PUSH invite
   `relationship`            string   Optional label
   `verification_status`     string   `PENDING`, `VERIFIED`, `REVOKED`
   `verified_at`             string   Optional
-  `notification_channels`   list     `SMS`, `EMAIL`
+  `linked_user_id`          string   Optional Cognito `sub` (set only on explicit OTP verify or invite accept)
+  `notification_channels`   list     `SMS`, `EMAIL`, `PUSH`
   `created_at`              string   UTC
   `updated_at`              string   UTC
 
@@ -169,7 +172,7 @@ index if volume grows.
 
   `recipient_contact_id`   string                  Trusted contact
 
-  `channel`                string                  `SMS` or `EMAIL`
+  `channel`                string                  `SMS`, `EMAIL`, or `PUSH`
 
   `template_key`           string                  Approved template
                                                    identifier

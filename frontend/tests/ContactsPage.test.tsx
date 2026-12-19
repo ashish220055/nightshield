@@ -60,45 +60,83 @@ describe("ContactsPage", () => {
       ...pendingContact,
       verification_status: "VERIFIED",
       verified_at: "2026-12-17T18:01:00Z",
+      app_push_linked: false,
     };
 
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValueOnce(
-        new Response(JSON.stringify({ items: [] }), {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        }),
-      )
-      .mockResolvedValueOnce(
-        new Response(JSON.stringify(pendingContact), {
-          status: 201,
-          headers: { "Content-Type": "application/json" },
-        }),
-      )
-      .mockResolvedValueOnce(
-        new Response(JSON.stringify({ items: [pendingContact] }), {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        }),
-      )
-      .mockResolvedValueOnce(
-        new Response(JSON.stringify(verifiedContact), {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        }),
-      )
-      .mockResolvedValueOnce(
-        new Response(JSON.stringify({ items: [verifiedContact] }), {
+    let currentItems: Record<string, unknown>[] = [];
+    let invites = [
+      {
+        owner_user_id: "owner-9",
+        contact_id: "inv-1",
+        traveller_display_name: "Rohan",
+        relationship: "Brother",
+        verification_status: "PENDING",
+        notification_channels: ["EMAIL"],
+        app_push_linked: false,
+        created_at: "2026-12-17T17:55:00Z",
+      },
+    ];
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+
+      if (url.endsWith("/api/v1/contacts/invites") && method === "GET") {
+        return Promise.resolve(
+          new Response(JSON.stringify({ items: invites }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+      }
+      if (url.endsWith("/api/v1/contacts/invites/owner-9/inv-1/accept") && method === "POST") {
+        invites = [{ ...invites[0], verification_status: "VERIFIED", app_push_linked: true }];
+        return Promise.resolve(
+          new Response(JSON.stringify(invites[0]), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+      }
+      if (url.endsWith("/api/v1/contacts") && method === "POST") {
+        currentItems = [pendingContact];
+        return Promise.resolve(
+          new Response(JSON.stringify(pendingContact), {
+            status: 201,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+      }
+      if (url.endsWith("/api/v1/contacts/cnt-1/verify") && method === "POST") {
+        currentItems = [verifiedContact];
+        return Promise.resolve(
+          new Response(JSON.stringify(verifiedContact), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify({ items: currentItems }), {
           status: 200,
           headers: { "Content-Type": "application/json" },
         }),
       );
+    });
 
     renderContactsPage();
 
     await waitFor(() => {
       expect(screen.getByText(/No trusted contacts added yet/i)).toBeInTheDocument();
+      expect(screen.getByText("Rohan")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Accept Invite/i }));
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        "/api/v1/contacts/invites/owner-9/inv-1/accept",
+        expect.objectContaining({ method: "POST" }),
+      );
     });
 
     fireEvent.change(screen.getByLabelText(/Contact Name/i), { target: { value: "Priya" } });

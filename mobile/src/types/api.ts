@@ -45,8 +45,8 @@ export interface UpdateMeRequest {
   preferences?: UserPreferences;
 }
 
-export type NotificationChannel = "SMS" | "EMAIL";
-export type VerificationStatus = "PENDING" | "VERIFIED";
+export type NotificationChannel = "SMS" | "EMAIL" | "PUSH";
+export type VerificationStatus = "PENDING" | "VERIFIED" | "REVOKED";
 
 export interface TrustedContact {
   contact_id: string;
@@ -57,7 +57,23 @@ export interface TrustedContact {
   verification_status: VerificationStatus;
   verified_at: string | null;
   notification_channels: NotificationChannel[];
+  app_push_linked?: boolean;
   created_at: string;
+}
+
+export interface IncomingContactInvite {
+  owner_user_id: string;
+  contact_id: string;
+  traveller_display_name: string;
+  relationship: string | null;
+  verification_status: VerificationStatus;
+  notification_channels: NotificationChannel[];
+  app_push_linked: boolean;
+  created_at: string;
+}
+
+export interface IncomingContactInviteListResponse {
+  items: IncomingContactInvite[];
 }
 
 export interface ContactListResponse {

@@ -14,6 +14,7 @@ from src.integrations.interfaces import (
     NotificationProvider,
     OutboxQueueAdapter,
 )
+from src.models.contact import NotificationChannel, TrustedContact
 from src.models.journey import Journey, JourneyEvent
 from src.models.notification import NotificationHistoryItem, NotificationOutboxItem
 from src.repositories.interfaces import (
@@ -22,6 +23,7 @@ from src.repositories.interfaces import (
     NotificationOutboxRepository,
     UserRepository,
 )
+from src.services.device_service import DeviceService
 from src.shared.clock import Clock, SystemClock, format_utc_iso
 from src.shared.errors import NotFoundError
 from src.shared.logging import get_logger, log_event
@@ -39,6 +41,7 @@ class NotificationService:
         user_repository: UserRepository | None = None,
         queue: OutboxQueueAdapter | None = None,
         provider: NotificationProvider | None = None,
+        device_service: DeviceService | None = None,
         clock: Clock | None = None,
         max_attempts: int = 3,
     ) -> None:
@@ -48,6 +51,7 @@ class NotificationService:
         self._users = user_repository
         self._queue = queue
         self._provider = provider
+        self._device_service = device_service
         self._clock = clock or SystemClock()
         self._max_attempts = max_attempts
         self._logger = get_logger(__name__)
@@ -72,7 +76,7 @@ class NotificationService:
                 continue
 
             for channel in contact.notification_channels:
-                destination = contact.phone_e164 if channel == "SMS" else contact.email
+                destination = self._resolve_channel_destination(contact, channel)
                 if not destination:
                     continue
 
@@ -145,7 +149,7 @@ class NotificationService:
             )
             return True
 
-        destination = contact.phone_e164 if claimed.channel == "SMS" else contact.email
+        destination = self._resolve_channel_destination(contact, claimed.channel)
         if not destination:
             self._outbox.mark_failed(
                 notification_id,
@@ -156,6 +160,13 @@ class NotificationService:
             return True
 
         message_text = render_notification_message(claimed.template_key, claimed.payload)
+        if claimed.channel == "PUSH":
+            return self._dispatch_contact_push(
+                claimed=claimed,
+                linked_user_id=destination,
+                message_text=message_text,
+                now_iso=now_iso,
+            )
         dispatch_req = NotificationDispatchRequest(
             notification_id=claimed.notification_id,
             journey_id=claimed.journey_id,
@@ -227,6 +238,81 @@ class NotificationService:
             raise NotFoundError("Journey not found.")
         records = self._outbox.list_by_journey(journey_id)
         return [NotificationHistoryItem.from_record(item) for item in records]
+
+    def _dispatch_contact_push(
+        self,
+        *,
+        claimed: NotificationOutboxItem,
+        linked_user_id: str,
+        message_text: str,
+        now_iso: str,
+    ) -> bool:
+        if self._device_service is None:
+            self._outbox.mark_failed(
+                claimed.notification_id,
+                error_code="PUSH_ADAPTER_NOT_CONFIGURED",
+                next_attempt_at=None,
+                updated_at=now_iso,
+            )
+            return True
+
+        title = (
+            "NightShield Urgent SOS Alert"
+            if claimed.template_key == "SOS_ALERT"
+            else "NightShield Safety Notice"
+        )
+        sent_count = self._device_service.notify_user_devices(
+            linked_user_id,
+            title=title,
+            body=message_text,
+            data={
+                "event_type": claimed.template_key,
+                "journey_id": claimed.journey_id,
+                "recipient_role": "TRUSTED_CONTACT",
+            },
+        )
+        if sent_count > 0:
+            self._outbox.mark_sent(
+                claimed.notification_id,
+                provider_message_id=f"fcm:{sent_count}-devices",
+                updated_at=now_iso,
+            )
+            log_event(
+                self._logger,
+                logging.INFO,
+                "notification.sent",
+                journey_id=claimed.journey_id,
+                notification_id=claimed.notification_id,
+                channel="PUSH",
+                outcome="ok",
+            )
+            return True
+
+        self._outbox.mark_failed(
+            claimed.notification_id,
+            error_code="NO_REGISTERED_DEVICES",
+            next_attempt_at=None,
+            updated_at=now_iso,
+        )
+        log_event(
+            self._logger,
+            logging.INFO,
+            "notification.push_no_devices",
+            journey_id=claimed.journey_id,
+            notification_id=claimed.notification_id,
+        )
+        return True
+
+    @staticmethod
+    def _resolve_channel_destination(
+        contact: TrustedContact,
+        channel: NotificationChannel,
+    ) -> str | None:
+        if channel == "SMS":
+            return contact.phone_e164
+        if channel == "PUSH":
+            return contact.linked_user_id
+        return contact.email
 
     def _resolve_traveller_name(self, user_id: str) -> str:
         if self._users is None:

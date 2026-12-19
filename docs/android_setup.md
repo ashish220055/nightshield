@@ -127,5 +127,5 @@ Remote push notifications (`CHECKIN_REMINDER`, `JOURNEY_OVERDUE`, `ESCALATION_ST
 
 - [x] **Rebuilt Preview APK (`f07b366b-1950-468a-bf78-a8b4b2e5981e`), Production AAB (`d36abb54-ed37-497e-8cad-774554637bcf`), & Development APK (`ce411421-d1a0-4dc3-ab83-b6cffc442b73` with `expo-dev-client`) against `nightshield-prod`:** Built all three Android artifacts cleanly on EAS (`FINISHED`), and verified `f07b366b` live on `A015` over Wireless ADB (`SecureStore` persistence across `am force-stop`, `Save Profile`, automatic FCM registration into `nightshield-prod-device-tokens` + AWS SNS, live `aws sns publish` delivery `"NightShield Prod FCM"`, and Sign-Out endpoint cleanup).
 
-### Pending Verification (Requires Real SES/DLT Contact OTP in `prod`, or Local Dev Server)
-- [ ] Long-duration screen-lock background GPS (`startLocationUpdatesAsync`) + live scheduler push during an active `nightshield-prod` journey once real SES/DLT contact OTP delivery is enabled (or via `local_dev_server.py` + Expo Go).
+### Pending Verification (M11 Mobile Rebuild & Hardware GPS)
+- [ ] Rebuild EAS Preview APK (`mobile/` now includes M11 `App Push` + Incoming Contact Invites UI) and test Web-to-Android contact `PUSH` alert delivery + long-duration screen-lock background GPS (`startLocationUpdatesAsync`) during an active `nightshield-prod` journey once `A015` is paired over Wireless ADB.

@@ -7,13 +7,20 @@ import logging
 import os
 from typing import Any
 
-from src.integrations.interfaces import NotificationProvider
-from src.integrations.mocks import MockNotificationProvider
+from src.integrations.interfaces import MobilePushAdapter, NotificationProvider
+from src.integrations.mocks import MockMobilePushAdapter, MockNotificationProvider
+from src.integrations.ses_provider import (
+    ChannelRoutingNotificationProvider,
+    SesEmailNotificationProvider,
+)
 from src.integrations.sns_provider import SnsNotificationProvider
+from src.integrations.sns_push_adapter import SnsMobilePushAdapter
 from src.repositories.dynamo_contact_repository import DynamoContactRepository
+from src.repositories.dynamo_device_repository import DynamoDeviceTokenRepository
 from src.repositories.dynamo_journey_repository import DynamoJourneyRepository
 from src.repositories.dynamo_outbox_repository import DynamoNotificationOutboxRepository
 from src.repositories.dynamo_user_repository import DynamoUserRepository
+from src.services.device_service import DeviceService
 from src.services.notification_service import NotificationService
 from src.shared.clock import SystemClock
 from src.shared.config import Settings, get_settings
@@ -22,13 +29,43 @@ from src.shared.metrics import emit_metric
 
 
 def _build_provider(settings: Settings) -> NotificationProvider:
+    base_provider: NotificationProvider
     if settings.notification_provider == "sns":
-        return SnsNotificationProvider(
+        base_provider = SnsNotificationProvider(
             enable_real_sms=settings.enable_real_sms,
             topic_arn=os.getenv("SNS_TOPIC_ARN", ""),
             region=settings.aws_region,
         )
-    return MockNotificationProvider()
+    else:
+        base_provider = MockNotificationProvider()
+
+    if settings.email_provider == "ses":
+        return ChannelRoutingNotificationProvider(
+            email_provider=SesEmailNotificationProvider(
+                from_address=settings.ses_from_address,
+                region=settings.aws_region,
+            ),
+            fallback_provider=base_provider,
+        )
+    return base_provider
+
+
+def _build_device_service(settings: Settings) -> DeviceService:
+    push_adapter: MobilePushAdapter
+    if settings.sns_fcm_platform_app_arn.strip():
+        push_adapter = SnsMobilePushAdapter(
+            platform_application_arn=settings.sns_fcm_platform_app_arn.strip(),
+            region=settings.aws_region,
+        )
+    else:
+        push_adapter = MockMobilePushAdapter()
+    return DeviceService(
+        device_repository=DynamoDeviceTokenRepository(
+            table_name=settings.device_tokens_table_name,
+            region=settings.aws_region,
+        ),
+        push_adapter=push_adapter,
+    )
 
 
 def build_default_notification_service(settings: Settings) -> NotificationService:
@@ -55,6 +92,7 @@ def build_default_notification_service(settings: Settings) -> NotificationServic
             region=settings.aws_region,
         ),
         provider=_build_provider(settings),
+        device_service=_build_device_service(settings),
         clock=clock,
         max_attempts=settings.max_notification_attempts,
     )

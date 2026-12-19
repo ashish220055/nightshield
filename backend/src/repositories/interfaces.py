@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Protocol
 
 from src.models.checkin import CheckIn
-from src.models.contact import TrustedContact
+from src.models.contact import NotificationChannel, TrustedContact
 from src.models.device import DeviceTokenRecord
 from src.models.idempotency import IdempotencyRecord
 from src.models.journey import Journey, JourneyEvent
@@ -20,6 +20,10 @@ class UserRepository(Protocol):
 
     def get_by_id(self, user_id: str) -> UserProfile | None:
         """Fetch a user profile by Cognito sub, or return None if absent."""
+        ...
+
+    def get_by_email(self, email: str) -> UserProfile | None:
+        """Fetch a user profile by normalized email address, or return None if absent."""
         ...
 
     def create_if_absent(self, profile: UserProfile) -> UserProfile:
@@ -48,6 +52,10 @@ class ContactRepository(Protocol):
         """List all contacts owned by user_id."""
         ...
 
+    def list_by_email(self, email: str) -> list[TrustedContact]:
+        """List trusted contact records targeting email across owners."""
+        ...
+
     def get_by_id(self, user_id: str, contact_id: str) -> TrustedContact | None:
         """Fetch a single contact owned by user_id."""
         ...
@@ -73,8 +81,20 @@ class ContactRepository(Protocol):
         contact_id: str,
         *,
         verified_at: str,
+        linked_user_id: str | None = None,
+        notification_channels: list[NotificationChannel] | None = None,
     ) -> TrustedContact:
-        """Transition a PENDING contact to VERIFIED and clear OTP challenge attributes."""
+        """Transition a contact to VERIFIED, optionally linking a NightShield user."""
+        ...
+
+    def mark_declined(
+        self,
+        user_id: str,
+        contact_id: str,
+        *,
+        updated_at: str,
+    ) -> TrustedContact:
+        """Revoke/decline a trusted contact invite and clear linking/OTP attributes."""
         ...
 
     def delete(self, user_id: str, contact_id: str) -> bool:

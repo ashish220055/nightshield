@@ -88,15 +88,22 @@ Every state transition appends an immutable record to `JourneyEvents`.
   - `200 OK`: `{ "device_id", "deleted": true }`.
 
 ### Trusted Contacts (JWT Required)
-- **`GET /api/v1/contacts`** -> `200 OK`: `{ "items": [ { "contact_id", "name", "phone_e164", "email", "relationship", "verification_status", "verified_at", "notification_channels", "created_at" } ] }`
+- **`GET /api/v1/contacts`** -> `200 OK`: `{ "items": [ { "contact_id", "name", "phone_e164", "email", "relationship", "verification_status", "verified_at", "notification_channels", "app_push_linked", "created_at", "updated_at" } ] }`
 - **`POST /api/v1/contacts`**
-  - Body: `{ "name", "phone_e164"?, "email"?, "relationship"?, "notification_channels": ["SMS"|"EMAIL"] }`
-  - Creates contact as `PENDING` verification, generates 6-digit OTP (stored as SHA-256 hash + 15-minute TTL), dispatches challenge via `ContactVerificationAdapter` (mock in dev/demo).
-  - `201 Created`: contact summary (never returns raw OTP).
+  - Body: `{ "name", "phone_e164"?, "email"?, "relationship"?, "notification_channels": ["SMS"|"EMAIL"|"PUSH"] }` (`email` is required when `"EMAIL"` or `"PUSH"` is selected; never reveals whether `email` has an existing NightShield account).
+  - Creates contact as `PENDING` verification, generates 6-digit OTP (stored as SHA-256 hash + 15-minute TTL), dispatches challenge via `ContactVerificationAdapter` (`mock` in dev/demo, Amazon SES when `EMAIL_PROVIDER=ses`).
+  - `201 Created`: contact summary (never returns raw OTP or `linked_user_id`).
 - **`POST /api/v1/contacts/{id}/verify`**
   - Body: `{ "code": "123456" }`
-  - Enforces expiry (`expires_at_epoch`) and max 5 failed attempts; replay of already-used code fails.
+  - Enforces expiry (`expires_at_epoch`) and max 5 failed attempts; replay of already-used code fails. If the verified email matches an existing NightShield user, links `linked_user_id` and enables `"PUSH"` channel automatically.
   - `200 OK`: updated contact with `verification_status: "VERIFIED"`.
+- **`GET /api/v1/contacts/invites`** (M11 App-to-App Contact Invites)
+  - Lists `PENDING` / `VERIFIED` contact invitations addressed to the caller's verified Cognito JWT `email`.
+  - `200 OK`: `{ "items": [ { "owner_user_id", "contact_id", "traveller_display_name", "relationship", "verification_status", "notification_channels", "created_at" } ] }`.
+- **`POST /api/v1/contacts/invites/{ownerUserId}/{contactId}/accept`** (M11)
+  - Authorizes caller by matching Cognito JWT `email` against `contact.email`, links `linked_user_id = caller.user_id`, transitions `PENDING -> VERIFIED`, ensures `"PUSH"` is enabled, and returns `{ "owner_user_id", "contact_id", "verification_status": "VERIFIED", "app_push_linked": true }`.
+- **`POST /api/v1/contacts/invites/{ownerUserId}/{contactId}/decline`** (M11)
+  - Authorizes caller by matching Cognito JWT `email` and sets `verification_status = "REVOKED"` (clearing `linked_user_id`).
 - **`DELETE /api/v1/contacts/{id}`**
   - `200 OK` / `204 No Content`. Rejects if contact is the sole verified contact on a currently `ACTIVE`/`OVERDUE`/`ESCALATING` journey (`409 CONFLICT`).
 

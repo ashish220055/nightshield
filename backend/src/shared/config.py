@@ -27,6 +27,8 @@ class Settings(BaseSettings):
 
     notification_provider: Literal["mock", "sns"] = "mock"
     enable_real_sms: bool = False
+    email_provider: Literal["mock", "ses"] = "mock"
+    ses_from_address: str = ""
     enable_dynamodb_check: bool = False
 
     allow_local_auth_bypass: bool = False
@@ -74,13 +76,18 @@ class Settings(BaseSettings):
             raise ValueError("ENABLE_REAL_SMS cannot be enabled in local environment")
         if self.allow_local_auth_bypass and self.app_env != "local":
             raise ValueError("ALLOW_LOCAL_AUTH_BYPASS can only be enabled when APP_ENV=local")
+        if self.email_provider == "ses" and not self.ses_from_address.strip():
+            raise ValueError("EMAIL_PROVIDER=ses requires SES_FROM_ADDRESS")
         if self.dev_mock_contact_otp:
             if self.app_env not in ("local", "dev"):
                 raise ValueError(
                     "DEV_MOCK_CONTACT_OTP can only be enabled in local or dev environments"
                 )
-            if self.notification_provider != "mock":
-                raise ValueError("DEV_MOCK_CONTACT_OTP requires NOTIFICATION_PROVIDER=mock")
+            if self.notification_provider != "mock" or self.email_provider != "mock":
+                raise ValueError(
+                    "DEV_MOCK_CONTACT_OTP requires NOTIFICATION_PROVIDER=mock "
+                    "and EMAIL_PROVIDER=mock"
+                )
             if not re.fullmatch(r"\d{6}", self.dev_mock_contact_otp):
                 raise ValueError("DEV_MOCK_CONTACT_OTP must be a 6-digit numeric string")
         return self

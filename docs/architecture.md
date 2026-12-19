@@ -55,10 +55,10 @@ DynamoDB                 EventBridge Scheduler
        Notification Outbox             Amazon SNS (FCM)
               |                               |
      Outbox Dispatcher Lambda          Android Push Alerts
-              |
-         Amazon SNS
-              |
-SMS / email to trusted contacts
+              |                               ^
+         Amazon SES / SNS                     | (Trusted Contact App Push via FCM)
+              |-------------------------------+
+Email / SMS / App Push to verified trusted contacts
 
 CloudWatch Logs, Metrics, Alarms, X-Ray
 AWS SAM / CloudFormation for infrastructure

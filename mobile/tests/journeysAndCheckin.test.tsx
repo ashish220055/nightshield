@@ -145,6 +145,9 @@ describe("mobile journeys, contacts, check-ins, and Web sync", () => {
           }),
         );
       }
+      if (url.endsWith("/contacts/invites") && method === "GET") {
+        return Promise.resolve(jsonResponse({ items: [] }));
+      }
       return Promise.resolve(jsonResponse({ items }));
     });
 

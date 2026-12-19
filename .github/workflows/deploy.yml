@@ -42,6 +42,19 @@ on:
         required: false
         default: ""
         type: string
+      email_provider:
+        description: Email provider for contact OTP & alerts (mock or ses)
+        required: false
+        default: mock
+        type: choice
+        options:
+          - mock
+          - ses
+      ses_from_address:
+        description: Verified Amazon SES sender email when email_provider=ses
+        required: false
+        default: ""
+        type: string
 
 permissions:
   id-token: write
@@ -111,7 +124,9 @@ jobs:
               EnablePitr="$PITR" \
               NotificationProvider="${{ github.event.inputs.notification_provider }}" \
               EnableRealSms="${{ github.event.inputs.enable_real_sms }}" \
-              SnsFcmPlatformApplicationArn="${{ github.event.inputs.sns_fcm_platform_app_arn }}"
+              SnsFcmPlatformApplicationArn="${{ github.event.inputs.sns_fcm_platform_app_arn }}" \
+              EmailProvider="${{ github.event.inputs.email_provider }}" \
+              SesFromAddress="${{ github.event.inputs.ses_from_address }}"
 
       - name: Print deployed stack outputs
         run: |

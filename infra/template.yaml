@@ -48,6 +48,15 @@ Parameters:
     Default: ""
     AllowedPattern: "^(|[0-9]{6})$"
     Description: Optional 6-digit deterministic contact OTP for dev-only mock verification (must remain empty in staging/prod).
+  EmailProvider:
+    Type: String
+    Default: mock
+    AllowedValues: [mock, ses]
+    Description: Outbound email delivery provider for contact OTPs and alerts (mock or ses).
+  SesFromAddress:
+    Type: String
+    Default: ""
+    Description: Verified Amazon SES sender email address used when EmailProvider=ses.
 
 Conditions:
   UsePitr: !Equals [!Ref EnablePitr, "true"]
@@ -80,6 +89,8 @@ Globals:
         DEVICE_TOKENS_TABLE_NAME: !Ref DeviceTokensTable
         IDEMPOTENCY_TABLE_NAME: !Ref IdempotencyRecordsTable
         SNS_FCM_PLATFORM_APP_ARN: !Ref SnsFcmPlatformApplicationArn
+        EMAIL_PROVIDER: !Ref EmailProvider
+        SES_FROM_ADDRESS: !Ref SesFromAddress
         MAX_ESCALATION_LEVEL: "3"
         MAX_NOTIFICATION_ATTEMPTS: "3"
         SCHEDULER_PROVIDER: mock
@@ -95,9 +106,18 @@ Resources:
       AttributeDefinitions:
         - AttributeName: user_id
           AttributeType: S
+        - AttributeName: email
+          AttributeType: S
       KeySchema:
         - AttributeName: user_id
           KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: EmailIndex
+          KeySchema:
+            - AttributeName: email
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
       SSESpecification:
         SSEEnabled: true
       PointInTimeRecoverySpecification:
@@ -113,11 +133,24 @@ Resources:
           AttributeType: S
         - AttributeName: contact_id
           AttributeType: S
+        - AttributeName: email
+          AttributeType: S
+        - AttributeName: created_at
+          AttributeType: S
       KeySchema:
         - AttributeName: user_id
           KeyType: HASH
         - AttributeName: contact_id
           KeyType: RANGE
+      GlobalSecondaryIndexes:
+        - IndexName: ContactEmailIndex
+          KeySchema:
+            - AttributeName: email
+              KeyType: HASH
+            - AttributeName: created_at
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
       SSESpecification:
         SSEEnabled: true
       PointInTimeRecoverySpecification:
@@ -615,11 +648,20 @@ Resources:
                 - dynamodb:PutItem
                 - dynamodb:UpdateItem
                 - dynamodb:DeleteItem
-              Resource: !GetAtt TrustedContactsTable.Arn
+              Resource:
+                - !GetAtt TrustedContactsTable.Arn
+                - !Sub "${TrustedContactsTable.Arn}/index/*"
             - Effect: Allow
               Action:
+                - dynamodb:Query
                 - dynamodb:GetItem
-              Resource: !GetAtt UsersTable.Arn
+              Resource:
+                - !GetAtt UsersTable.Arn
+                - !Sub "${UsersTable.Arn}/index/*"
+            - Effect: Allow
+              Action:
+                - ses:SendEmail
+              Resource: !Sub "arn:aws:ses:${AWS::Region}:${AWS::AccountId}:identity/*"
       Events:
         ListContacts:
           Type: HttpApi
@@ -627,6 +669,30 @@ Resources:
             ApiId: !Ref NightShieldHttpApi
             Path: /api/v1/contacts
             Method: GET
+            Auth:
+              Authorizer: CognitoJwtAuthorizer
+        ListContactInvites:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref NightShieldHttpApi
+            Path: /api/v1/contacts/invites
+            Method: GET
+            Auth:
+              Authorizer: CognitoJwtAuthorizer
+        AcceptContactInvite:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref NightShieldHttpApi
+            Path: /api/v1/contacts/invites/{ownerUserId}/{contactId}/accept
+            Method: POST
+            Auth:
+              Authorizer: CognitoJwtAuthorizer
+        DeclineContactInvite:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref NightShieldHttpApi
+            Path: /api/v1/contacts/invites/{ownerUserId}/{contactId}/decline
+            Method: POST
             Auth:
               Authorizer: CognitoJwtAuthorizer
         CreateContact:
@@ -1066,6 +1132,14 @@ Resources:
               Action:
                 - sns:Publish
               Resource: !Sub "arn:aws:sns:${AWS::Region}:${AWS::AccountId}:endpoint/GCM/*"
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+              Resource: !GetAtt UsersTable.Arn
+            - Effect: Allow
+              Action:
+                - ses:SendEmail
+              Resource: !Sub "arn:aws:ses:${AWS::Region}:${AWS::AccountId}:identity/*"
             - Effect: Allow
               Action:
                 - sns:Publish

@@ -13,10 +13,13 @@ import {
 import { useAuth } from "../../context/AuthContext";
 import { ApiError } from "../../services/apiClient";
 import {
+  acceptContactInvite,
   createContact,
+  declineContactInvite,
   deleteContact,
   fetchMockVerifications,
   listContacts,
+  listIncomingInvites,
   verifyContact,
 } from "../../services/contactService";
 import { colors, radii, spacing } from "../../theme/tokens";
@@ -32,6 +35,7 @@ export default function ContactsScreen() {
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [useEmail, setUseEmail] = useState(true);
+  const [usePush, setUsePush] = useState(true);
   const [useSms, setUseSms] = useState(false);
   const [otpByContact, setOtpByContact] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
@@ -42,6 +46,12 @@ export default function ContactsScreen() {
     enabled: Boolean(token),
   });
 
+  const invitesQuery = useQuery({
+    queryKey: ["contact-invites", session?.userId],
+    queryFn: () => listIncomingInvites(token),
+    enabled: Boolean(token),
+  });
+
   const mockChallengesQuery = useQuery({
     queryKey: ["mock-verifications"],
     queryFn: fetchMockVerifications,
@@ -49,10 +59,12 @@ export default function ContactsScreen() {
   });
 
   const contacts = contactsQuery.data?.items ?? [];
+  const invites = invitesQuery.data?.items ?? [];
   const challenges = mockChallengesQuery.data?.items ?? [];
 
   const invalidateContacts = () => {
     void queryClient.invalidateQueries({ queryKey: ["contacts", session?.userId] });
+    void queryClient.invalidateQueries({ queryKey: ["contact-invites", session?.userId] });
     void queryClient.invalidateQueries({ queryKey: ["mock-verifications"] });
   };
 
@@ -60,6 +72,7 @@ export default function ContactsScreen() {
     mutationFn: () => {
       const channels: NotificationChannel[] = [];
       if (useEmail) channels.push("EMAIL");
+      if (usePush) channels.push("PUSH");
       if (useSms) channels.push("SMS");
       return createContact(token, {
         name: name.trim(),
@@ -93,13 +106,25 @@ export default function ContactsScreen() {
     onSuccess: invalidateContacts,
   });
 
+  const acceptInviteMutation = useMutation({
+    mutationFn: ({ ownerUserId, contactId }: { ownerUserId: string; contactId: string }) =>
+      acceptContactInvite(token, ownerUserId, contactId),
+    onSuccess: invalidateContacts,
+  });
+
+  const declineInviteMutation = useMutation({
+    mutationFn: ({ ownerUserId, contactId }: { ownerUserId: string; contactId: string }) =>
+      declineContactInvite(token, ownerUserId, contactId),
+    onSuccess: invalidateContacts,
+  });
+
   function handleAddContact() {
     if (!name.trim()) {
       setFormError("Contact name is required.");
       return;
     }
-    if (!useEmail && !useSms) {
-      setFormError("Select at least one notification channel (Email or SMS).");
+    if (!useEmail && !usePush && !useSms) {
+      setFormError("Select at least one notification channel (Email, App Push, or SMS).");
       return;
     }
     setFormError(null);
@@ -154,6 +179,12 @@ export default function ContactsScreen() {
             <Text style={styles.chipText}>{useEmail ? "✓ Email" : "Email"}</Text>
           </Pressable>
           <Pressable
+            style={[styles.chip, usePush && styles.chipSelected]}
+            onPress={() => setUsePush((prev) => !prev)}
+          >
+            <Text style={styles.chipText}>{usePush ? "✓ App Push" : "App Push"}</Text>
+          </Pressable>
+          <Pressable
             style={[styles.chip, useSms && styles.chipSelected]}
             onPress={() => setUseSms((prev) => !prev)}
           >
@@ -161,7 +192,7 @@ export default function ContactsScreen() {
           </Pressable>
         </View>
 
-        {useEmail && (
+        {(useEmail || usePush) && (
           <View style={styles.field}>
             <Text style={styles.label}>Email</Text>
             <TextInput
@@ -248,7 +279,8 @@ export default function ContactsScreen() {
               </View>
 
               <Text style={styles.muted}>
-                Channels: {contact.notification_channels.join(", ")}{" "}
+                Channels: {contact.notification_channels.join(", ")}
+                {contact.app_push_linked ? " · App Push Linked" : ""}{" "}
                 {contact.email ? `· ${contact.email}` : ""}
                 {contact.phone_e164 ? ` · ${contact.phone_e164}` : ""}
               </Text>
@@ -304,6 +336,57 @@ export default function ContactsScreen() {
           </Text>
         )}
       </View>
+
+      {invites.length > 0 && (
+        <View style={styles.card}>
+          <Text style={styles.title}>Incoming Contact Invites ({invites.length})</Text>
+          <Text style={styles.muted}>
+            Accept to receive instant Android FCM safety alerts and emails when these travellers
+            need help.
+          </Text>
+          {invites.map((invite) => (
+            <View key={`${invite.owner_user_id}:${invite.contact_id}`} style={styles.contactItem}>
+              <View style={styles.contactHeader}>
+                <Text style={styles.contactName}>{invite.traveller_display_name}</Text>
+                <Text style={styles.accent}>{invite.verification_status}</Text>
+              </View>
+              <Text style={styles.muted}>
+                {invite.relationship ? `${invite.relationship} · ` : ""}
+                Channels: {invite.notification_channels.join(", ")}
+              </Text>
+              <View style={styles.verifyRow}>
+                {invite.verification_status === "PENDING" && (
+                  <Pressable
+                    style={[styles.primaryButtonSmall, { flex: 1 }]}
+                    disabled={acceptInviteMutation.isPending}
+                    onPress={() =>
+                      acceptInviteMutation.mutate({
+                        ownerUserId: invite.owner_user_id,
+                        contactId: invite.contact_id,
+                      })
+                    }
+                    accessibilityRole="button"
+                  >
+                    <Text style={styles.primaryButtonText}>Accept Invite</Text>
+                  </Pressable>
+                )}
+                <Pressable
+                  style={styles.deleteButton}
+                  disabled={declineInviteMutation.isPending}
+                  onPress={() =>
+                    declineInviteMutation.mutate({
+                      ownerUserId: invite.owner_user_id,
+                      contactId: invite.contact_id,
+                    })
+                  }
+                >
+                  <Text style={styles.deleteText}>Decline</Text>
+                </Pressable>
+              </View>
+            </View>
+          ))}
+        </View>
+      )}
     </ScrollView>
   );
 }

@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal, Protocol
+from typing import Protocol
 
+from src.models.contact import NotificationChannel
 from src.models.health import DependencyCheck
 
 
@@ -15,7 +16,7 @@ class NotificationDispatchRequest:
     notification_id: str
     journey_id: str
     recipient_contact_id: str
-    channel: Literal["SMS", "EMAIL"]
+    channel: NotificationChannel
     destination: str
     template_key: str
     message_text: str
@@ -81,7 +82,7 @@ class ContactVerificationAdapter(Protocol):
         self,
         *,
         contact_id: str,
-        channel: Literal["SMS", "EMAIL"],
+        channel: NotificationChannel,
         destination: str,
         code: str,
     ) -> str:

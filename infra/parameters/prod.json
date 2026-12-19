@@ -6,6 +6,8 @@
     "EnablePitr": "true",
     "NotificationProvider": "mock",
     "EnableRealSms": "false",
+    "EmailProvider": "ses",
+    "SesFromAddress": "ashishgoyal220055@gmail.com",
     "SnsFcmPlatformApplicationArn": ""
   }
 }

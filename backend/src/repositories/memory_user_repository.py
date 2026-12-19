@@ -16,6 +16,15 @@ class InMemoryUserRepository:
         stored = self._users.get(user_id)
         return stored.model_copy(deep=True) if stored is not None else None
 
+    def get_by_email(self, email: str) -> UserProfile | None:
+        normalized = email.strip().lower()
+        if not normalized:
+            return None
+        for profile in self._users.values():
+            if profile.email and profile.email.strip().lower() == normalized:
+                return profile.model_copy(deep=True)
+        return None
+
     def create_if_absent(self, profile: UserProfile) -> UserProfile:
         existing = self._users.get(profile.user_id)
         if existing is not None:
