@@ -15,6 +15,10 @@ Parameters:
     Type: String
     Default: http://localhost:5173
     Description: Allowed CORS origin for the NightShield PWA frontend.
+  AdditionalAllowedOrigin:
+    Type: String
+    Default: ""
+    Description: Optional secondary CORS origin (e.g. hosted Amplify URL during dev/staging transition).
   LogRetentionDays:
     Type: Number
     Default: 14
@@ -47,6 +51,7 @@ Parameters:
 
 Conditions:
   UsePitr: !Equals [!Ref EnablePitr, "true"]
+  HasAdditionalAllowedOrigin: !Not [!Equals [!Ref AdditionalAllowedOrigin, ""]]
 
 Globals:
   Function:
@@ -386,6 +391,10 @@ Resources:
       CorsConfiguration:
         AllowOrigins:
           - !Ref AllowedOrigin
+          - !If
+            - HasAdditionalAllowedOrigin
+            - !Ref AdditionalAllowedOrigin
+            - !Ref AWS::NoValue
         AllowMethods:
           - GET
           - POST

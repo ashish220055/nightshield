@@ -88,7 +88,7 @@ Remote push notifications (`CHECKIN_REMINDER`, `JOURNEY_OVERDUE`, `ESCALATION_ST
 1. Configure `mobile/.env` for local runs, and ensure `mobile/eas.json` (`build.preview.env`) points to your deployed AWS Cognito + API Gateway (`https://4nsaehlr93.execute-api.ap-southeast-2.amazonaws.com`) so EAS Cloud Build does not fall back to `127.0.0.1` (`mobile/.env` is gitignored):
    ```env
    EXPO_PUBLIC_API_BASE_URL=https://4nsaehlr93.execute-api.ap-southeast-2.amazonaws.com
-   EXPO_PUBLIC_PUBLIC_WEB_URL=http://localhost:5173
+   EXPO_PUBLIC_PUBLIC_WEB_URL=https://nightshield.amplify.app
    EXPO_PUBLIC_AUTH_MODE=cognito
    EXPO_PUBLIC_COGNITO_USER_POOL_ID=ap-southeast-2_BUVPuBOXi
    EXPO_PUBLIC_COGNITO_CLIENT_ID=7tig7i2kruumijj027mrgq90oj

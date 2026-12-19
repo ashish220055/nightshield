@@ -1,7 +1,7 @@
 {
   "Parameters": {
     "Environment": "prod",
-    "AllowedOrigin": "https://app.nightshield.example.com",
+    "AllowedOrigin": "https://nightshield.amplify.app",
     "LogRetentionDays": "30",
     "EnablePitr": "true",
     "NotificationProvider": "mock",
