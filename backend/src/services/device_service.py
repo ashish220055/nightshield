@@ -81,6 +81,13 @@ class DeviceService:
     ) -> int:
         """Send best-effort push to all enabled devices for user_id; disable stale endpoints."""
         devices = self._devices.list_by_user(user_id)
+        log_event(
+            self._logger,
+            logging.INFO,
+            "push.devices_queried",
+            device_count=len(devices),
+            enabled_count=sum(1 for device in devices if device.enabled),
+        )
         delivered_count = 0
         now_iso = self._clock.utc_now_iso()
 
@@ -106,6 +113,14 @@ class DeviceService:
                         self._logger,
                         logging.INFO,
                         "push.device_disabled",
+                        device_id=device.device_id,
+                        error_code=result.error_code,
+                    )
+                else:
+                    log_event(
+                        self._logger,
+                        logging.WARNING,
+                        "push.delivery_rejected",
                         device_id=device.device_id,
                         error_code=result.error_code,
                     )

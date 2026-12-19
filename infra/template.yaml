@@ -969,7 +969,9 @@ Resources:
             - Effect: Allow
               Action:
                 - sns:Publish
-              Resource: !Sub "arn:aws:sns:${AWS::Region}:${AWS::AccountId}:endpoint/GCM/*"
+              Resource:
+                - !Sub "arn:aws:sns:${AWS::Region}:${AWS::AccountId}:endpoint/GCM/*"
+                - !Sub "arn:aws:sns:${AWS::Region}:${AWS::AccountId}:app/GCM/*"
 
   DeadlineProcessorFunction:
     Type: AWS::Serverless::Function
@@ -1013,7 +1015,9 @@ Resources:
             - Effect: Allow
               Action:
                 - sns:Publish
-              Resource: !Sub "arn:aws:sns:${AWS::Region}:${AWS::AccountId}:endpoint/GCM/*"
+              Resource:
+                - !Sub "arn:aws:sns:${AWS::Region}:${AWS::AccountId}:endpoint/GCM/*"
+                - !Sub "arn:aws:sns:${AWS::Region}:${AWS::AccountId}:app/GCM/*"
             - Effect: Allow
               Action:
                 - scheduler:CreateSchedule
@@ -1087,7 +1091,9 @@ Resources:
             - Effect: Allow
               Action:
                 - sns:Publish
-              Resource: !Sub "arn:aws:sns:${AWS::Region}:${AWS::AccountId}:endpoint/GCM/*"
+              Resource:
+                - !Sub "arn:aws:sns:${AWS::Region}:${AWS::AccountId}:endpoint/GCM/*"
+                - !Sub "arn:aws:sns:${AWS::Region}:${AWS::AccountId}:app/GCM/*"
             - Effect: Allow
               Action:
                 - scheduler:CreateSchedule
@@ -1131,7 +1137,9 @@ Resources:
             - Effect: Allow
               Action:
                 - sns:Publish
-              Resource: !Sub "arn:aws:sns:${AWS::Region}:${AWS::AccountId}:endpoint/GCM/*"
+              Resource:
+                - !Sub "arn:aws:sns:${AWS::Region}:${AWS::AccountId}:endpoint/GCM/*"
+                - !Sub "arn:aws:sns:${AWS::Region}:${AWS::AccountId}:app/GCM/*"
             - Effect: Allow
               Action:
                 - dynamodb:GetItem

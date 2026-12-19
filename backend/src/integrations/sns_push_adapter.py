@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 from typing import Any
 
@@ -11,6 +12,7 @@ from botocore.exceptions import ClientError
 
 from src.integrations.interfaces import PushSendResult
 from src.models.health import DependencyCheck
+from src.shared.logging import get_logger, log_event
 
 _EXISTING_ENDPOINT_RE = re.compile(r"Endpoint (arn:aws:sns:[^ ]+) already exists")
 
@@ -27,6 +29,7 @@ class SnsMobilePushAdapter:
     ) -> None:
         self._platform_application_arn = platform_application_arn.strip()
         self._sns = sns_client or boto3.client("sns", region_name=region)
+        self._logger = get_logger(__name__)
 
     def register_endpoint(
         self,
@@ -97,7 +100,16 @@ class SnsMobilePushAdapter:
                 message_id=str(resp.get("MessageId", "")) or None,
             )
         except ClientError as exc:
-            code = str(exc.response.get("Error", {}).get("Code", "SNS_ERROR"))
+            error_info = exc.response.get("Error", {})
+            code = str(error_info.get("Code", "SNS_ERROR"))
+            detail = str(error_info.get("Message", ""))[:200]
+            log_event(
+                self._logger,
+                logging.WARNING,
+                "sns.publish_client_error",
+                error_code=code,
+                detail=detail,
+            )
             if code in ("EndpointDisabled", "InvalidParameter", "NotFound"):
                 return PushSendResult(
                     delivered=False,
