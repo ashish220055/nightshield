@@ -56,8 +56,7 @@ flowchart LR
    - `mobile/.env` (`EXPO_PUBLIC_API_BASE_URL`, `EXPO_PUBLIC_AUTH_MODE=cognito`, `EXPO_PUBLIC_COGNITO_USER_POOL_ID`, `EXPO_PUBLIC_COGNITO_CLIENT_ID`, `EXPO_PUBLIC_PUBLIC_WEB_URL`)
 
 ### Option B — Gated GitHub Actions Deployment (`.github/workflows/deploy.yml`)
-*(Note: Requires Paid plan / IAM OIDC Identity Provider for `AWS_DEPLOY_ROLE_ARN`; use Option A if staying on Free Tier.)*
-1. Configure a GitHub Actions OIDC IAM role in AWS and store its ARN in repository secret `AWS_DEPLOY_ROLE_ARN` under protected GitHub Environments (`dev`, `prod`).
+1. Configure a GitHub Actions OIDC IAM role in AWS (`token.actions.githubusercontent.com` + `nightshield-github-deploy-role`, already provisioned in `ap-southeast-2` project `680745851258`) and store `arn:aws:iam::680745851258:role/nightshield-github-deploy-role` in repository secret `AWS_DEPLOY_ROLE_ARN` under protected GitHub Environments (`dev`, `prod`).
 2. Trigger **Actions → NightShield Deploy (AWS SAM) → Run workflow** choosing `environment`, `stack_name`, `allowed_origin`, `notification_provider` (`mock` default), `enable_real_sms` (`false` default), and optional `sns_fcm_platform_app_arn`.
 3. The workflow validates `cfn-lint`, runs the backend `pytest` suite, builds with `sam build`, deploys with `sam deploy --no-fail-on-empty-changeset`, and prints deployed stack outputs.
 
@@ -116,7 +115,7 @@ Verified directly against deployed `nightshield-dev` (`https://4nsaehlr93.execut
 | Web Frontend `vite build` | Production PWA bundle (`vite-plugin-pwa`) | Built `178` modules (`6` precache entries) |
 | Mobile Android `eslint .` & `tsc --noEmit` | Expo / React Native TypeScript & hooks purity | Passed (`0` errors, `0` warnings) |
 | Mobile Android `jest` | API client, Auth, Journeys, Check-In, SOS/FCM, Location/Shares, OfflineBanner | **6 suites, 21 tests passed** |
-| EAS Android Cloud Builds (`preview` APK + `production` AAB) | `f07b366b` & `d36abb54` (both targeting `nightshield-prod` + `https://nightshield.amplify.app`) | **`FINISHED`** (`ap-southeast-2` + FCM bundled) |
+| EAS Android Cloud Builds (`preview` APK + `production` AAB + `development` APK) | `f07b366b`, `d36abb54`, & `ce411421` (with `expo-dev-client`, targeting `nightshield-prod` + `https://nightshield.amplify.app`) | **`FINISHED`** (`ap-southeast-2` + FCM bundled) |
 | Physical Android (`A015`, Android 16, EAS Preview APK) | Cognito `SecureStore`, Account, FCM Registration, Live SNS Push & Sign-Out Cleanup | Passed live against **`nightshield-prod`** (`f07b366b`) and previously `nightshield-dev` (`910b2f33`) |
 
 ---

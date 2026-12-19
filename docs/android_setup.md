@@ -99,7 +99,7 @@ Remote push notifications (`CHECKIN_REMINDER`, `JOURNEY_OVERDUE`, `ESCALATION_ST
    npx eas-cli init
    npx eas-cli build -p android --profile preview
    ```
-   *(Use `--profile development` later once `expo-dev-client` and `mobile/google-services.json` are added for live Metro debugging and full remote FCM verification.)*
+   *(Use `--profile development` with `expo-dev-client` and `mobile/google-services.json` for live Metro debugging and full remote FCM verification.)*
 3. Download the built `.apk` and install it directly onto your ADB-connected Android device:
    ```powershell
    adb install path\to\nightshield.apk
@@ -125,7 +125,7 @@ Remote push notifications (`CHECKIN_REMINDER`, `JOURNEY_OVERDUE`, `ESCALATION_ST
 - [x] **Trusted Contacts CRUD (`POST`/`GET`/`DELETE /api/v1/contacts`):** Added `PENDING` contact via **Add & Send OTP**, confirmed **Journeys** tab gates creation until verified (`Add and verify at least one trusted contact before creating a journey.`), and deleted test contact via **Remove Contact**.
 - [x] **Real FCM Registration & AWS SNS Push Delivery (`910b2f33-c8f0-484d-b15f-320bee839bf5`):** Installed APK built with `mobile/google-services.json` (`nightshield-6bcbc`) onto `A015`, signed in with Cognito, granted `POST_NOTIFICATIONS`, and verified `POST /api/v1/me/devices` stored an enabled endpoint in `nightshield-dev-device-tokens` + AWS SNS (`arn:aws:sns:ap-southeast-2:680745851258:endpoint/GCM/nightshield-android-dev/...`), Account screen displayed `Android device registered for remote FCM safety alerts.`, live `aws sns publish` delivered `"NightShield Live FCM Test"` into `A015`'s Android notification shade (`dumpsys notification`), and **Sign Out** automatically invoked `DELETE /api/v1/me/devices/{deviceId}` removing both the DynamoDB item and SNS endpoint (`Count: 0`, `Endpoints: []`).
 
-- [x] **Rebuilt Preview APK (`f07b366b-1950-468a-bf78-a8b4b2e5981e`) & Production AAB (`d36abb54-ed37-497e-8cad-774554637bcf`) against `nightshield-prod`:** Built both Android artifacts cleanly on EAS (`FINISHED`), and verified `f07b366b` live on `A015` over Wireless ADB (`SecureStore` persistence across `am force-stop`, `Save Profile`, automatic FCM registration into `nightshield-prod-device-tokens` + AWS SNS, live `aws sns publish` delivery `"NightShield Prod FCM"`, and Sign-Out endpoint cleanup).
+- [x] **Rebuilt Preview APK (`f07b366b-1950-468a-bf78-a8b4b2e5981e`), Production AAB (`d36abb54-ed37-497e-8cad-774554637bcf`), & Development APK (`ce411421-d1a0-4dc3-ab83-b6cffc442b73` with `expo-dev-client`) against `nightshield-prod`:** Built all three Android artifacts cleanly on EAS (`FINISHED`), and verified `f07b366b` live on `A015` over Wireless ADB (`SecureStore` persistence across `am force-stop`, `Save Profile`, automatic FCM registration into `nightshield-prod-device-tokens` + AWS SNS, live `aws sns publish` delivery `"NightShield Prod FCM"`, and Sign-Out endpoint cleanup).
 
 ### Pending Verification (Requires Real SES/DLT Contact OTP in `prod`, or Local Dev Server)
 - [ ] Long-duration screen-lock background GPS (`startLocationUpdatesAsync`) + live scheduler push during an active `nightshield-prod` journey once real SES/DLT contact OTP delivery is enabled (or via `local_dev_server.py` + Expo Go).

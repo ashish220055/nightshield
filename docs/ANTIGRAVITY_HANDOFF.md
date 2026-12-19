@@ -145,7 +145,7 @@
    - Local untracked `frontend/.env` and `mobile/.env` are wired to `nightshield-dev`; `frontend/vite.config.ts` isolates `vitest` defaults via `test.env`.
 4. **Local SAM & GitHub Actions Context:**
    - `aws-cli/2.44.3`, `SAM CLI, version 1.175.0`, `eas-cli/28.5.0`, and `adb.exe` are installed on this Windows host.
-   - `.github/workflows/ci.yml` runs on push/PR to `main`. `.github/workflows/deploy.yml` uses `aws-actions/configure-aws-credentials@v4` with GitHub OIDC (`AWS_DEPLOY_ROLE_ARN`), which remains gated on IAM OIDC setup; manual `sam deploy --profile nightshield` is used on Free Plan.
+   - `.github/workflows/ci.yml` runs on push/PR to `main`. `.github/workflows/deploy.yml` uses `aws-actions/configure-aws-credentials@v4` with GitHub OIDC (`AWS_DEPLOY_ROLE_ARN`); AWS IAM OIDC provider (`token.actions.githubusercontent.com`) and scoped role `arn:aws:iam::680745851258:role/nightshield-github-deploy-role` are created and Access-Analyzer-validated (pending user adding `AWS_DEPLOY_ROLE_ARN` in GitHub Environment secrets).
 
 ---
 
@@ -157,11 +157,11 @@
 | **Live `dev` contact OTP verification (`MockContactVerificationAdapter`)** | **Resolved via guarded `DevMockContactOtp`** | `DevMockContactOtp=123456` parameter added to `ContactsFunction` (strictly blocked by `Settings.validate_guardrails()` in `staging`/`prod` or when `NotificationProvider=sns`) | Remove `DevMockContactOtp=123456` before any real/production rollout |
 | **Live DynamoDB `Decimal` idempotency replay & consent-version scheduler bugs** | **Fixed & Verified Live** | Live AWS E2E revealed `Decimal` JSON error on idempotency replay (`DynamoIdempotencyRepository`/`responses.py`) and `update_location_consent` incrementing `version` causing EventBridge deadline rejection | Both fixed + regression tests (`110` passing); verified live (`replay_match=True` + live `OVERDUE` transition) |
 | **AWS Region alignment (`ap-south-1` vs `ap-southeast-2`)** | Resolved | Project is provisioned in `ap-southeast-2`; configs, workflows, `.env` & docs updated | Always pass `--region ap-southeast-2` |
-| **GitHub OIDC (`deploy.yml`) unusable without Paid features** | Blocked | Creating IAM OIDC Identity Provider for GitHub Actions appears gated on Paid tier upgrade | Use manual `sam deploy --profile nightshield --region ap-southeast-2` |
+| **GitHub OIDC (`deploy.yml`) IAM setup** | **AWS OIDC & Role Created** | Provisioned `token.actions.githubusercontent.com` OIDC provider + scoped `nightshield-github-deploy-role` (`NightShieldGitHubSamDeployPolicy`, validated with Access Analyzer) | Paste `AWS_DEPLOY_ROLE_ARN` into GitHub Environments (`dev`/`prod`) secrets |
 | **Missing `--profile nightshield` in bare CLI / SAM calls** | Recurring user friction | `~/.aws/config` defines `[profile nightshield]` with no `[default]` profile | Always pass `--profile nightshield` or set `$env:AWS_PROFILE="nightshield"` |
 | **Firebase FCM & `google-services.json` setup** | **Configured (`nightshield-6bcbc`) & Verified Live on `A015`** | `mobile/google-services.json` saved (gitignored, uploaded via `mobile/.easignore`); `arn:aws:sns:ap-southeast-2:680745851258:app/GCM/nightshield-android-dev` deployed; live `POST /me/devices`, `aws sns publish` delivery to `A015`, and `DELETE /me/devices/{id}` on Sign Out verified | Verified live on `A015`; repeat whenever migrating to a new Firebase project |
 | **Preview APK build & physical-device verification** | **FCM APK (`910b2f33-c8f0-484d-b15f-320bee839bf5`) verified on `A015`** | Cognito `SecureStore`, Account, Contacts, Journeys gate, FCM registration, live SNS->FCM notification delivery, and Sign Out endpoint cleanup all passed on `A015` | Optional interactive browser Web UI / long screen-lock background GPS check when ready |
-| **`--profile development` missing `expo-dev-client`** | Documented | `mobile/package.json` omits `expo-dev-client` (only needed for `--profile development`, not `--profile preview`) | Run `npx expo install expo-dev-client` before future `--profile development` builds |
+| **`--profile development` (`expo-dev-client`)** | **Installed & Built (`ce411421`)** | `expo-dev-client` installed in `mobile/package.json` and EAS `--profile development` APK (`ce411421-d1a0-4dc3-ab83-b6cffc442b73`) built cleanly against `nightshield-prod` | Install `ce411421` if live Metro debugging inside a dev APK is needed |
 
 ---
 
@@ -187,7 +187,7 @@
 ### 4. Android Preview APK FCM & Development Build Verification
 - [x] **Verify on Android Device (`A015` via wireless ADB):**
   - Installed `910b2f33-c8f0-484d-b15f-320bee839bf5`, verified `POST /api/v1/me/devices` stored device in `DeviceTokensTable` + AWS SNS, verified live `aws sns publish` push delivery in Android notification shade, and verified `DELETE /api/v1/me/devices/{deviceId}` cleanup on Sign Out.
-- [ ] **Optional `--profile development` (`expo-dev-client`):** Run `npx expo install expo-dev-client` only if live Metro reloading inside the custom APK is needed.
+- [x] **Optional `--profile development` (`expo-dev-client`):** Installed `expo-dev-client`, wired `build.development.env` to `nightshield-prod`, and built EAS `--profile development` APK (`ce411421-d1a0-4dc3-ab83-b6cffc442b73`).
 - [ ] **Remaining E2E Journey Push & Background GPS:** Verify scheduler-driven `CHECKIN_REMINDER` / `JOURNEY_OVERDUE` / `ESCALATION_STARTED` pushes + `startLocationUpdatesAsync` after verifying a contact in `dev`.
 
 ### 5. Web PWA Staging & Production Verification
