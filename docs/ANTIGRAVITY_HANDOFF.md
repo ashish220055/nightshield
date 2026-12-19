@@ -165,11 +165,13 @@
 
 ## G. Exact Next Steps (Prioritized Checklist)
 
-### 1. Immediate Next Actions (M10 Release & Optional Stack Teardown)
+### 1. Immediate Next Actions (M10 Final Polish & Production Transition)
 - [x] **Standalone Preview APK + FCM Verification (`A015`):** Verified Cognito `SecureStore`, Account, Contacts, FCM registration (`DeviceTokensTable` + AWS SNS), live SNS push delivery, and Sign-Out cleanup.
 - [x] **Live AWS E2E Verification (`nightshield-dev`):** Verified `DevMockContactOtp` contact verification, Journey creation + DynamoDB idempotency replay, Check-In advancement, Location ingestion (`ANDROID`), Public Share + consent hiding + `404` revocation, live EventBridge Scheduler deadline -> `OVERDUE`, SOS + replay, False-Alarm `CANCELLED`, SQS `OutboxDispatcherFunction` (`SENT`, `0` DLQ), and CloudWatch PII audit (`0` email/token leaks).
-- [ ] **Optional User Checks:** Run `cd frontend; npm run dev` if you want to visually test Web + Android together in your browser, and decide whether to keep `nightshield-dev` active (`$0.00` spent) or tear down (`sam delete`).
-- [ ] **Final Release Tag:** Create `v1.0.0` release tag once ready.
+- [x] **Security & Stack Decisions:** User deleted local Firebase private key JSON (SNS holds credential) and asked to **keep `nightshield-dev` running** (`$0.0` spend).
+- [ ] **Deploy Public Web Frontend (AWS Amplify / S3+CloudFront):** Load the `aws-amplify` skill / follow `AGENTS.md` AWS skill rules before provisioning; host `frontend/` publicly over HTTPS and update `AllowedOrigin` + `EXPO_PUBLIC_PUBLIC_WEB_URL` so public `/share/<token>` links work outside `localhost:5173`.
+- [ ] **Optional `A015` + Web UI Full Live Check & Release Tag (`v1.0.0`):** Optionally connect `A015` via Wireless ADB + Web (`npm run dev` or hosted URL) to verify live Web<->Android sync and background GPS screen-lock updates, then tag `v1.0.0`.
+- [ ] **Production Environment Hardening (`nightshield-prod`, only when ready for public launch):** Keep `DevMockContactOtp=""`, set `EnablePitr=true` and `LogRetentionDays=30`, keep `NotificationProvider=mock`/`EnableRealSms=false` until real DLT/SES/paid SMS approval, build EAS `--profile production` (`.aab`) if publishing to Google Play, and check `aws freetier` / `NightShield-Monthly-Budget`.
 
 ### 2. AWS Account Activation & SAM Deployment (`ap-southeast-2`) — COMPLETED FOR `nightshield-dev`
 - [x] Verified Free Plan `ACTIVE` (`$160.0 USD` credits) and `$5.0 USD` budget (`HEALTHY`).
@@ -215,25 +217,23 @@
 ## I. Git and Repository State
 
 - **Current Branch:** `main` (`origin/main` = `https://github.com/ashish220055/nightshield.git`)
-- **Latest Commit (`HEAD`):** `943f2ed` (`chore(aws): add AWS Agent Toolkit starter rules for project`)
+- **Latest Commit (`HEAD`):** `cdf2862` (`fix(backend): normalize DynamoDB Decimals, preserve version on consent toggle, add guarded dev OTP, and record live M10 verification`)
 - **Recent Meaningful Commits:**
+  - `cdf2862` `fix(backend): normalize DynamoDB Decimals, preserve version on consent toggle, add guarded dev OTP, and record live M10 verification`
+  - `254b409` `chore(mobile): add .easignore for FCM builds and document SNS setup`
+  - `4d19306` `chore(mobile): configure EAS preview APK build and record A015 verification`
+  - `916cc6f` `fix: use CAPABILITY_NAMED_IAM for SAM deploy and isolate Vitest env`
+  - `d130650` `docs: align NightShield region to ap-southeast-2 and add agent handoff`
   - `943f2ed` `chore(aws): add AWS Agent Toolkit starter rules for project`
   - `93cd32c` `feat(m10): add gated AWS deploy workflow, demo/benchmark runner, architecture & final verification report`
   - `92ea3b2` `feat(m9.5-p6): polish Android UI icons/offline guard and add FCM/SNS/EAS setup guide`
-  - `43bc58b` `feat(m9.5-p5): add Android location tracking, two-stage permissions, and temporary share links`
-  - `306df2e` `fix(mobile): guard remote FCM setup in Expo Go to prevent addPushTokenListener crash`
-  - `47f8735` `feat(m9.5-p4): add multi-device FCM push via SNS, device endpoints, and Android SOS modal`
-  - `d46c89b` `feat(m9.5-p3): add Android journeys, check-in countdown, trusted contacts, profile, and Web sync`
-  - `e73263d` `feat(m9.5-p2): add Android Cognito/mock auth, SecureStore persistence, and expiry handling`
-  - `a067509` `feat(m9.5-p1): update docs for Android+FCM, add location source, and scaffold Expo mobile app`
-  - `192e271` `feat(m9): add CloudWatch observability, security audits, failure injection, and runbook`
-- **Current Uncommitted Working Tree (`git status --short` before creating handoff docs):**
-  - `M .gitignore` (adds `infra/samconfig.toml`)
-  - `M backend/.env.example` (changed `APP_ENV=local` to `APP_ENV=dev`; leave untouched until user decides)
-  - `M mobile/package.json` & `M mobile/package-lock.json` (`react` adjusted from `^19.3.1` to `19.3.0`; user's local adjustment — preserve!)
-  - `?? install.ps1` (AWS CLI v2 installer script downloaded to repo root)
-  - Gitignored local artifacts present: `infra/samconfig.toml` (region `ap-southeast-2`), `infra/.aws-sam/` (built SAM output)
-- **Outstanding Merge/Push:** No branches ahead/behind or merge conflicts; uncommitted edits listed above must NOT be discarded or overwritten.
+- **Local Gitignored Files (Uncommitted by Design):**
+  - `infra/samconfig.toml` (`nightshield-dev` in `ap-southeast-2` with `SnsFcmPlatformApplicationArn` and `DevMockContactOtp=123456`)
+  - `frontend/.env` & `mobile/.env` (wired to live `https://4nsaehlr93.execute-api.ap-southeast-2.amazonaws.com` + Cognito `ap-southeast-2_BUVPuBOXi`)
+  - `mobile/google-services.json` (Firebase config for `nightshield-6bcbc`, uploaded to EAS via tracked `mobile/.easignore`)
+  - `infra/.aws-sam/` (built SAM artifacts)
+  - Desktop Firebase private key (`nightshield-private-key.json`) was deleted by user after configuring AWS SNS Platform Application.
+- **Outstanding Merge/Push:** Clean working tree; no branches ahead/behind or merge conflicts. Keep `nightshield-dev` deployed (`$0.0` actual spend).
 
 ---
 
@@ -277,16 +277,16 @@
   ```powershell
   .\backend\.venv\Scripts\python.exe scripts\demo_and_benchmark.py --iterations 10
   ```
-- **Build Mobile EAS APK (requires EAS login & `google-services.json`):**
+- **Build Mobile EAS APK (Preview APK uses `eas.json` `preview.env` + `google-services.json` via `.easignore`):**
   ```powershell
-  cd mobile; npx eas-cli build -p android --profile development
+  cd mobile; npx eas-cli build -p android --profile preview
   ```
-- **Validate, Build, Deploy, Inspect & Delete SAM (`nightshield` profile, Region `ap-southeast-2`):**
+- **Validate, Build, Deploy, Inspect & Delete SAM (`nightshield` profile, Region `ap-southeast-2`, `CAPABILITY_NAMED_IAM`):**
   ```powershell
   .\backend\.venv\Scripts\cfn-lint.exe infra\template.yaml
-  cd infra; sam validate --template-file template.yaml --region ap-southeast-2 --profile nightshield
+  cd infra; sam validate --template-file template.yaml --lint --region ap-southeast-2 --profile nightshield
   cd infra; sam build --template-file template.yaml
-  cd infra; sam deploy --config-file samconfig.toml --region ap-southeast-2 --profile nightshield
+  cd infra; sam deploy --config-file samconfig.toml --region ap-southeast-2 --profile nightshield --no-confirm-changeset
   aws cloudformation describe-stacks --stack-name nightshield-dev --region ap-southeast-2 --profile nightshield --query "Stacks[0].Outputs" --output table
   cd infra; sam delete --stack-name nightshield-dev --region ap-southeast-2 --profile nightshield
   ```
@@ -323,7 +323,7 @@
 - `mobile/google-services.json`: Downloaded from Firebase Console for Android package `com.nightshield.app` (gitignored).
 
 ### External Accounts & Configuration Needed
-- **AWS CLI (`nightshield` profile):** Authenticated via browser `aws login --profile nightshield` (session ~12h, renewable 90 days; requires Free Plan `accountPlanStatus` activation in **AWS Settings**).
-- **Firebase Console:** Android app `com.nightshield.app` + FCM HTTP v1 Service Account private key JSON (uploaded to AWS SNS, never committed).
-- **Expo EAS Account:** `npx eas-cli login` for cloud Android APK builds.
+- **AWS CLI (`nightshield` profile):** Authenticated via browser `aws login --profile nightshield` (session ~12h, auto-refreshes; if CloudFormation `CreateChangeSet` reports `The security token included in the request is invalid`, ask the user and re-run `aws login --profile nightshield`). Free Plan is `ACTIVE` (`$159.999804` credits remaining, `$0.0` actual spend vs `$5.0` monthly budget).
+- **Firebase Console:** Android app `com.nightshield.app` (`nightshield-6bcbc`) with `mobile/google-services.json` locally; FCM HTTP v1 credential is stored in AWS SNS (`arn:aws:sns:ap-southeast-2:680745851258:app/GCM/nightshield-android-dev`), local private key file deleted.
+- **Expo EAS Account:** Logged in (`@ashishgoyal/nightshield`, `9777de66-c6bf-4f8d-b7d5-c0e584e74d78`).
 - **GitHub Actions `deploy.yml` (Optional — only if Paid plan/OIDC enabled later):** Repository secret `AWS_DEPLOY_ROLE_ARN` under protected `dev`/`prod` Environments.
