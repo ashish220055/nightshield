@@ -8,9 +8,10 @@ Travellers create journeys with check-in intervals, grace periods, and verified 
 
 ---
 
-## Current Status: Milestone 10 Complete — Deployment, E2E Demo & Final Verification (Ready for AWS Deploy & Release Tag)
+## Current Status: Production-Ready (`v1.0.0`) — Live Web PWA (`https://nightshield.amplify.app`), `nightshield-prod` + `nightshield-dev` (`ap-southeast-2`), & EAS Android Builds
 
-- **Target AWS Region:** `ap-southeast-2` (Sydney; project single-Region deployment)
+- **Live Web PWA:** `https://nightshield.amplify.app` (AWS Amplify Gen 3, HTTPS, SPA fallback)
+- **Target AWS Region:** `ap-southeast-2` (Sydney; project single-Region deployment; `nightshield-prod` with `EnablePitr=true`, `LogRetentionDays=30`, `DevMockContactOtp=""`, `NotificationProvider=mock`)
 - **Web Frontend Stack (`frontend/`):** React, TypeScript, Vite, React Router, TanStack Query, Cognito / Mock Auth, Responsive PWA
 - **Android Mobile Stack (`mobile/`):** React Native, Expo, TypeScript, Expo Router, `expo-secure-store`, `expo-notifications`, `expo-location`, EAS Build
 - **Backend Stack:** Python 3.12, AWS Lambda, API Gateway HTTP API (Cognito JWT Authorizer), Amazon Cognito, DynamoDB (`Users`, `TrustedContacts`, `Journeys`, `CheckIns`, `JourneyEvents`, `NotificationOutbox`, `ShareLinks`, `JourneyLocations`, `IdempotencyRecords`), EventBridge Scheduler, SQS + DLQ, SNS (mocked by default), CloudWatch

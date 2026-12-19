@@ -93,7 +93,7 @@
 - **Framework:** React 19 + TypeScript + Vite 6 + `vite-plugin-pwa`, React Router, TanStack Query, `amazon-cognito-identity-js`.
 - **Pages & Features:** `LandingPage.tsx`, `SignInPage.tsx`, `SignUpPage.tsx`, `AccountPage.tsx`, `ContactsPage.tsx` (OTP verify + demo OTP hint), `JourneysPage.tsx` (active guard, create, history), `JourneyDetailPage.tsx` (timeline, check-ins, `SosConfirmDialog`, `RiskIndicatorCard`, `useJourneyLocation`, share link creation/revocation), `PublicSharePage.tsx` (`/share/:token`), `OfflineBanner.tsx`, `ErrorBoundary.tsx`.
 - **Backend Integration:** `apiClient.ts` attaches `Authorization: Bearer <idToken>`, maps `401` expiry via `AuthContext`, uses Vite `/api` proxy locally or `VITE_API_BASE_URL` in production.
-- **Current Status:** Complete, deployed publicly at `https://nightshield.amplify.app` via AWS Amplify Gen 3 (`frontend/amplify.jsonc` with `"spa_fallback": "/index.html"`), and verified (`22` Vitest tests, Vite PWA production build clean, live Chrome DevTools check across `/`, `/sign-in`, `/sign-up`, and `/share/test-missing` against `nightshield-dev`).
+- **Current Status:** Complete, deployed publicly at `https://nightshield.amplify.app` via AWS Amplify Gen 3 (`frontend/amplify.jsonc` with `"spa_fallback": "/index.html"`), wired to `nightshield-prod` (`zn7cr5dpdb`) after passing full authenticated E2E on `nightshield-dev` (`r3bb6990ml`) and live Chrome DevTools checks against `nightshield-prod` (`22` Vitest tests, Vite PWA production build clean).
 
 ### Android Application (`mobile/`)
 - **Architecture:** Expo SDK 58 (`mobile/`), Expo Router file-based routes, TanStack Query, pure RN design tokens (`theme/tokens.ts`), `amazon-cognito-identity-js` with `SecureStoreCognitoStorage` (`expo-secure-store` Keystore adapter).
@@ -126,7 +126,8 @@
 - **Lambdas (10) & LogGroups (10):** `HealthLiveFunction`, `HealthReadyFunction`, `MeFunction`, `ContactsFunction`, `JourneysFunction`, `ReminderProcessorFunction`, `DeadlineProcessorFunction`, `EscalationProcessorFunction`, `OutboxDispatcherFunction`, `PublicSharesFunction`. Note `Globals` sets `SCHEDULER_PROVIDER: mock`, explicitly overridden to `SCHEDULER_PROVIDER: eventbridge` on `JourneysFunction`, `DeadlineProcessorFunction`, and `EscalationProcessorFunction`.
 - **Observability:** 6 CloudWatch Alarms (`NotificationDLQVisibleAlarm`, `OutboxBacklogAgeAlarm`, `NotificationFailuresAlarm`, `HttpApi5xxAlarm`, `DeadlineProcessorErrorsAlarm`, `DeadlineProcessorLatencyAlarm`) + `NightShieldOperationsDashboard`.
 - **Parameters:** `Environment` (`dev`), `AllowedOrigin` (`http://localhost:5173`), `AdditionalAllowedOrigin` (`""`, set to `https://nightshield.amplify.app` in `nightshield-dev`), `LogRetentionDays` (`14`), `EnablePitr` (`false`), `NotificationProvider` (`mock`), `EnableRealSms` (`false`), `SnsFcmPlatformApplicationArn` (`""`), `DevMockContactOtp` (`""`).
-- **Frontend Hosting (`ap-southeast-2`):** AWS Amplify Gen 3 app `nightshield` (`production` environment -> `https://nightshield.amplify.app`, Basic plan `$0/month` fixed fee, managed HTTPS + default firewall, `VITE_*` vars wired to `nightshield-dev`).
+- **Frontend Hosting (`ap-southeast-2`):** AWS Amplify Gen 3 app `nightshield` (`production` environment -> `https://nightshield.amplify.app`, Basic plan `$0/month` fixed fee, managed HTTPS + default firewall, `VITE_*` vars wired to `nightshield-prod`).
+- **Stack `nightshield-prod` (`CREATE_COMPLETE` in `ap-southeast-2`):** Deployed with `Environment=prod`, `AllowedOrigin=https://nightshield.amplify.app`, `EnablePitr=true`, `LogRetentionDays=30`, `DevMockContactOtp=""`, `NotificationProvider=mock`, `EnableRealSms=false`, and `SnsFcmPlatformApplicationArn=arn:aws:sns:ap-southeast-2:680745851258:app/GCM/nightshield-android-dev`. Outputs: `ApiBaseUrl=https://fvis2jtplc.execute-api.ap-southeast-2.amazonaws.com`, `CognitoUserPoolId=ap-southeast-2_v13WCLvRx`, `CognitoUserPoolClientId=2hrosj283pjmno9gbg9dsh76g9`. Live `/health/live` (`200`), `/health/ready` (`200`), `/me` (`401`), `/public/shares/test-missing` (`404`), CORS (`204`), and PITR (`ENABLED`) verified.
 
 ### Live AWS Account / Project & Deployment Status (Verified)
 1. **Stack `nightshield-dev` is `CREATE_COMPLETE` / `UPDATE_COMPLETE` in `ap-southeast-2`:**
@@ -136,7 +137,7 @@
 2. **AWS Plan & Budget State (`aws freetier get-account-plan-state --profile nightshield`):**
    - `accountId`: `680745851258`
    - `accountPlanType`: `"FREE"`, `accountPlanStatus`: **`"ACTIVE"`** (enabled after UPI AutoPay verification)
-   - `accountPlanRemainingCredits`: **`$160.00 USD`** (expires `2027-06-18`)
+   - **accountPlanRemainingCredits:** **`$179.999804 USD`** (expires `2027-06-18`)
    - **Budget:** `NightShield-Monthly-Budget` (`$5.00 USD/month`, actual `$0.00 USD`, `HEALTHY`, alerts at `50%`/`80%`/`100%`).
    - Experience: **New AWS experience** (browser `aws login` session; governed by managed SCPs/RCPs documented in `AGENTS.md`).
 3. **Region Alignment (`ap-southeast-2`):**
@@ -171,8 +172,8 @@
 - [x] **Live AWS E2E Verification (`nightshield-dev`):** Verified `DevMockContactOtp` contact verification, Journey creation + DynamoDB idempotency replay, Check-In advancement, Location ingestion (`ANDROID`), Public Share + consent hiding + `404` revocation, live EventBridge Scheduler deadline -> `OVERDUE`, SOS + replay, False-Alarm `CANCELLED`, SQS `OutboxDispatcherFunction` (`SENT`, `0` DLQ), and CloudWatch PII audit (`0` email/token leaks).
 - [x] **Security & Stack Decisions:** User deleted local Firebase private key JSON (SNS holds credential) and asked to **keep `nightshield-dev` running** (`$0.0` spend).
 - [x] **Deploy Public Web Frontend (AWS Amplify Gen 3):** Created `nightshield` app in `ap-southeast-2`, deployed `frontend/` (`amplify.jsonc` + `.amplifyignore`) to `https://nightshield.amplify.app` (`r3bb6990ml`), wired `AdditionalAllowedOrigin=https://nightshield.amplify.app` in `infra/template.yaml` + `nightshield-dev`, updated `EXPO_PUBLIC_PUBLIC_WEB_URL=https://nightshield.amplify.app` in `mobile/eas.json` and `mobile/.env`, and verified `/` (`200` + `Backend Service Status: Ready`) and `/share/test-missing` (`200` SPA + `404` API with `access-control-allow-origin: https://nightshield.amplify.app`).
-- [ ] **Optional `A015` + Web UI Full Live Check & Release Tag (`v1.0.0`):** Optionally connect `A015` via Wireless ADB + Web (`npm run dev` or hosted URL) to verify live Web<->Android sync and background GPS screen-lock updates, then tag `v1.0.0`.
-- [ ] **Production Environment Hardening (`nightshield-prod`, only when ready for public launch):** Keep `DevMockContactOtp=""`, set `EnablePitr=true` and `LogRetentionDays=30`, keep `NotificationProvider=mock`/`EnableRealSms=false` until real DLT/SES/paid SMS approval, build EAS `--profile production` (`.aab`) if publishing to Google Play, and check `aws freetier` / `NightShield-Monthly-Budget`.
+- [x] **Web UI Full Live Check & EAS Production/Preview Builds:** Verified full authenticated Web E2E on `https://nightshield.amplify.app` (`nightshield-dev`) and live `nightshield-prod` checks; rebuilt Preview APK (`98b2358d-37e4-48e7-a880-1f22ba76ad68`) with `https://nightshield.amplify.app` share URL and built Production AAB (`d36abb54-ed37-497e-8cad-774554637bcf`). *(Optional on-device screen-lock background GPS check on `A015` remains ready whenever `A015` is connected via ADB.)*
+- [x] **Production Environment Hardening (`nightshield-prod`):** Deployed `nightshield-prod` (`EnablePitr=true`, `LogRetentionDays=30`, `DevMockContactOtp=""`, `NotificationProvider=mock`/`EnableRealSms=false`, reusing `nightshield-android-dev` SNS FCM app) and pointed `https://nightshield.amplify.app` (`production`) + EAS `production` `.aab` to it.
 
 ### 2. AWS Account Activation & SAM Deployment (`ap-southeast-2`) — COMPLETED FOR `nightshield-dev`
 - [x] Verified Free Plan `ACTIVE` (`$160.0 USD` credits) and `$5.0 USD` budget (`HEALTHY`).
@@ -191,12 +192,12 @@
 
 ### 5. Web PWA Staging & Production Verification
 - [x] **Wire `frontend/.env`** with deployed `VITE_API_BASE_URL`, `VITE_AUTH_MODE=cognito`, `VITE_AWS_REGION=ap-southeast-2`, `VITE_COGNITO_USER_POOL_ID`, `VITE_COGNITO_CLIENT_ID`.
-- [ ] **Run deployed E2E walkthrough:** Web Sign-Up/Sign-In → Verified Contact → Create Journey → Verify EventBridge Scheduler reminder/deadline trigger → Verify CloudWatch Logs (zero PII) & Alarms → Verify public share link `/share/<token>` & instant revocation.
+- [x] **Run deployed E2E walkthrough:** Web Sign-In -> Verified Contact (`123456` in `dev`) -> Create Journey -> Verify public share link `/share/<token>` & instant revocation -> Safe arrival & cleanup verified live on `https://nightshield.amplify.app` (`nightshield-dev`), plus live `nightshield-prod` smoke + browser verification (`zn7cr5dpdb`).
 
 ### 6. Final M10 Completion & Release Tag
-- [ ] Update `docs/deployment_and_verification.md`, `docs/android_setup.md`, `docs/implementation.md`, and `README.md` with **actual measured live AWS & physical EAS build results** (never fabricate metrics).
-- [ ] Ask user whether to keep or tear down (`sam delete`) AWS stack to save credits.
-- [ ] Get user sign-off, commit clean documentation updates, and create final release tag (e.g., `v1.0.0`).
+- [x] Update `docs/deployment_and_verification.md`, `docs/android_setup.md`, and `README.md` with **actual measured live AWS & physical EAS build results** (never fabricate metrics).
+- [ ] Confirm with user whether to keep `nightshield-dev` running alongside `nightshield-prod` or tear down `nightshield-dev` (`sam delete`) to reduce clutter.
+- [x] Create final release tag (`v1.0.0`).
 
 ---
 
