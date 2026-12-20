@@ -45,57 +45,57 @@ Solo commuters, students, night-shift workers, and late-night travelers usually 
 ```mermaid
 flowchart TB
     subgraph Clients["Client Applications"]
-        Web["React Web PWA<br/>(AWS Amplify Gen 3)<br/>https://nightshield.amplify.app"]
-        Android["Android App (Expo / RN)<br/>Cognito SecureStore + FCM + GPS"]
-        PublicView["Trusted Contact Browser<br/>(/share/&lt;token&gt; Read-Only View)"]
+        Web["React Web PWA - AWS Amplify Gen 3"]
+        Android["Android App - Expo, SecureStore, FCM, GPS"]
+        PublicView["Trusted Contact View - /share/token"]
     end
 
-    subgraph Edge["API & Identity Layer (ap-southeast-2)"]
-        APIGW["Amazon API Gateway<br/>HTTP API v2 + CORS"]
-        Cognito["Amazon Cognito<br/>User Pool + Native JWT Authorizer"]
+    subgraph Edge["API and Identity Layer - ap-southeast-2"]
+        APIGW["Amazon API Gateway HTTP API v2 + CORS"]
+        Cognito["Amazon Cognito User Pool + JWT Authorizer"]
     end
 
-    subgraph Compute["AWS Lambda Handlers (Python 3.12)"]
-        ApiLambdas["API Lambdas:<br/>Health, Me/Devices, Contacts/Invites,<br/>Journeys/SOS, PublicShares"]
-        SchedLambdas["Scheduler Lambdas:<br/>ReminderProcessor,<br/>DeadlineProcessor, EscalationProcessor"]
-        OutboxLambda["OutboxDispatcher Lambda<br/>(SQS Partial-Batch Consumer)"]
+    subgraph Compute["AWS Lambda Handlers - Python 3.12"]
+        ApiLambdas["API Lambdas: Health, Me, Contacts, Journeys, Shares"]
+        SchedLambdas["Scheduler Lambdas: Reminder, Deadline, Escalation"]
+        OutboxLambda["OutboxDispatcher Lambda - SQS Consumer"]
     end
 
-    subgraph Data["Persistence & Async Queuing"]
-        DDB[("Amazon DynamoDB (10 Tables)<br/>GSIs + PITR + 24h TTL + Idempotency")]
-        Scheduler["AWS EventBridge Scheduler<br/>One-Shot Check-In & Escalation Timers"]
-        SQS["Amazon SQS Queue<br/>+ Dead-Letter Queue (maxReceive=3)"]
+    subgraph Data["Persistence and Async Queuing"]
+        DDB[("Amazon DynamoDB - 10 Tables, GSIs, PITR, 24h TTL")]
+        Scheduler["AWS EventBridge Scheduler - Check-In Timers"]
+        SQS["Amazon SQS Queue + Dead-Letter Queue"]
     end
 
-    subgraph Delivery["Alert Delivery & Observability"]
-        SES["Amazon SES v2<br/>OTP & SOS/Alert Emails (EMAIL)"]
-        SNS["Amazon SNS (GCM / FCM)<br/>Traveller Reminders & Contact SOS Push (PUSH)"]
-        CW["Amazon CloudWatch<br/>PII-Redacted JSON Logs, EMF Metrics,<br/>6 Alarms & Operations Dashboard"]
+    subgraph Delivery["Alert Delivery and Observability"]
+        SES["Amazon SES v2 - OTP and SOS Emails"]
+        SNS["Amazon SNS GCM/FCM - Android Push Alerts"]
+        CW["Amazon CloudWatch - Redacted Logs, EMF, 6 Alarms"]
     end
 
-    Web -->|HTTPS + JWT| APIGW
-    Android -->|HTTPS + JWT| APIGW
-    PublicView -->|HTTPS Public Token| APIGW
+    Web -->|"HTTPS + JWT"| APIGW
+    Android -->|"HTTPS + JWT"| APIGW
+    PublicView -->|"Public Token"| APIGW
     APIGW --> Cognito
     APIGW --> ApiLambdas
 
-    ApiLambdas <--> DDB
+    ApiLambdas --> DDB
     ApiLambdas --> Scheduler
     ApiLambdas --> SQS
-    ApiLambdas -->|Register Device| SNS
+    ApiLambdas -->|"Register Device"| SNS
 
-    Scheduler -->|Timed Events| SchedLambdas
-    SchedLambdas <--> DDB
+    Scheduler -->|"Timed Events"| SchedLambdas
+    SchedLambdas --> DDB
     SchedLambdas --> SQS
-    SchedLambdas -->|Traveller Push| SNS
+    SchedLambdas -->|"Traveller Push"| SNS
 
-    SQS -->|BatchSize 10| OutboxLambda
-    OutboxLambda <--> DDB
-    OutboxLambda -->|EMAIL| SES
-    OutboxLambda -->|PUSH| SNS
+    SQS -->|"BatchSize 10"| OutboxLambda
+    OutboxLambda --> DDB
+    OutboxLambda -->|"EMAIL"| SES
+    OutboxLambda -->|"PUSH"| SNS
 
-    SES -->|Verified OTP & Alerts| PublicView
-    SNS -->|FCM Push Tray Alerts| Android
+    SES -->|"Verified OTP & Alerts"| PublicView
+    SNS -->|"FCM Push Tray Alerts"| Android
 
     ApiLambdas -.-> CW
     SchedLambdas -.-> CW
@@ -108,14 +108,14 @@ flowchart TB
 stateDiagram-v2
     [*] --> DRAFT: Create Journey
     DRAFT --> ACTIVE: Start Journey
-    [*] --> ACTIVE: Create + start_immediately=true
-    ACTIVE --> ACTIVE: Confirm Check-In ("I'm Okay")
-    ACTIVE --> OVERDUE: Grace Period Expires (EventBridge)
+    [*] --> ACTIVE: Create with start_immediately
+    ACTIVE --> ACTIVE: Confirm Check-In
+    ACTIVE --> OVERDUE: Grace Period Expires
     OVERDUE --> ACTIVE: Late Check-In Recovery
     OVERDUE --> ESCALATING: Escalation Triggered
     ACTIVE --> ESCALATING: Guarded SOS Triggered
     OVERDUE --> ESCALATING: Guarded SOS Triggered
-    ESCALATING --> CANCELLED: False Alarm / Cancel (Notifies Contacts)
+    ESCALATING --> CANCELLED: False Alarm Cancel
     ACTIVE --> COMPLETED: Mark Arrived Safely
     OVERDUE --> COMPLETED: Mark Arrived Safely
     ESCALATING --> COMPLETED: Mark Arrived Safely
